@@ -3,6 +3,7 @@
 .codex/
 .tmp/
 artifacts/
+backups/
 
 # Android / Gradle build output
 android/.gradle/
