@@ -19,23 +19,42 @@ they are device-specific.
 
 ## Selected First Version
 
-Add an NCNN detector backend while preserving the current ONNX backend as the
+Build the fast app in two phases.
+
+Phase A is based on the current ONNX asset and should be implemented first:
+add an ONNX Fast backend that tries ONNX Runtime NNAPI or XNNPACK execution
+providers before falling back to the existing CPU path. This gives a buildable
+fast variant without waiting for model conversion or an Android native toolchain.
+
+Phase B adds an NCNN detector backend while preserving the ONNX backend as the
 fallback and comparison path.
 
 The first version should:
 
 - keep the existing portrait Camera2 preview and overlay UI;
 - keep the existing class metadata/fallback class list behavior where possible;
-- add a detector backend abstraction so UI/camera code does not know whether the
-  active detector is ONNX Runtime or NCNN;
-- load NCNN model assets from `android/app/src/main/assets/ncnn/`;
+- add a detector backend mode so details/logs show whether the active path is
+  ONNX CPU, ONNX NNAPI, ONNX XNNPACK, or NCNN;
+- try ONNX NNAPI/XNNPACK from the current `yolov8n.onnx` before adding NCNN;
+- load NCNN model assets from `android/app/src/main/assets/ncnn/` in Phase B;
 - expose the active backend in logs and the details panel;
 - keep app-side YOLO postprocessing and coordinate mapping unless NCNN output
   requires a small adapter;
 - collect stage timing for preprocessing, native inference, postprocessing, and
   total time.
 
-## Assets
+## ONNX Fast Backend
+
+Expected ONNX Runtime provider order:
+
+1. NNAPI, when Android API level and model support allow it.
+2. XNNPACK, when NNAPI cannot be used or fails to initialize.
+3. CPU fallback with the current optimized session options.
+
+The selected backend and fallback reason must be visible in logs and the details
+panel.
+
+## NCNN Assets
 
 Expected NCNN assets:
 
