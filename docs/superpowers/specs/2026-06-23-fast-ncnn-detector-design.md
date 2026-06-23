@@ -1,0 +1,110 @@
+# Fast NCNN Detector Design
+
+## Goal
+
+Build a fast Android detector variant from the current raw YOLO ONNX app, aiming
+to approach the user-observed Ultralytics official APK baseline of 15-20
+inference FPS on the same phone and model family.
+
+## Model Format Direction
+
+For general Android phones, the fastest practical route is not plain ONNX
+Runtime CPU. The preferred first fast route is NCNN with Android native code,
+FP16-friendly inference, and optional Vulkan GPU acceleration. TFLite/LiteRT
+with GPU or NNAPI is another strong route, but NCNN maps more directly to
+Ultralytics mobile export guidance and YOLO deployment examples.
+
+Vendor NPU SDKs can be faster, but they are not a first version target because
+they are device-specific.
+
+## Selected First Version
+
+Add an NCNN detector backend while preserving the current ONNX backend as the
+fallback and comparison path.
+
+The first version should:
+
+- keep the existing portrait Camera2 preview and overlay UI;
+- keep the existing class metadata/fallback class list behavior where possible;
+- add a detector backend abstraction so UI/camera code does not know whether the
+  active detector is ONNX Runtime or NCNN;
+- load NCNN model assets from `android/app/src/main/assets/ncnn/`;
+- expose the active backend in logs and the details panel;
+- keep app-side YOLO postprocessing and coordinate mapping unless NCNN output
+  requires a small adapter;
+- collect stage timing for preprocessing, native inference, postprocessing, and
+  total time.
+
+## Assets
+
+Expected NCNN assets:
+
+```text
+android/app/src/main/assets/ncnn/yolov8n.param
+android/app/src/main/assets/ncnn/yolov8n.bin
+android/app/src/main/assets/ncnn/metadata.txt
+```
+
+`metadata.txt` is a small app-owned file with values needed by the Kotlin/JNI
+bridge, for example:
+
+```text
+input_size=640
+class_count=80
+input_name=images
+output_name=output0
+```
+
+If conversion tooling is unavailable on the development machine, the app should
+still compile with an NCNN backend stub that reports a clear unavailable status
+and falls back to ONNX Runtime.
+
+## Native Integration
+
+Use a small JNI layer:
+
+```text
+NcnnDetectorBridge.kt
+native-lib.cpp
+```
+
+Kotlin owns camera, preprocessing, class names, and overlay mapping. Native code
+owns NCNN network load and inference. The JNI boundary should pass a
+`FloatArray` in RGB NCHW 640x640 format for the first version. This is not the
+final fastest preprocessing path, but it isolates runtime speed first. A later
+iteration can move YUV resize/color conversion into native code.
+
+## Backend Selection
+
+Default selection should be:
+
+1. Use NCNN if native library loads and NCNN model assets are present.
+2. Fall back to ONNX Runtime otherwise.
+
+Logs must include the fallback reason, such as missing native library, missing
+NCNN assets, or model load failure.
+
+## Validation Targets
+
+P0 for first version:
+
+- Debug APK builds.
+- Unit tests pass.
+- App starts on emulator and falls back cleanly if NCNN assets/runtime are
+  unavailable.
+- Existing ONNX detection path still works.
+
+P1 for phone validation after NCNN assets are present:
+
+- 60-second average inference FPS >= 10 on the user's phone.
+- Target stretch goal: 15-20 FPS on the user's phone.
+- Stage logs show whether the remaining bottleneck is preprocessing, native
+  inference, or postprocessing.
+
+## Non-goals
+
+- Do not remove ONNX Runtime in the first version.
+- Do not require vendor-specific NPU SDKs.
+- Do not rewrite the camera pipeline or overlay mapping in this iteration.
+- Do not move YUV preprocessing into native code until the NCNN runtime path is
+  proven to load and run.
