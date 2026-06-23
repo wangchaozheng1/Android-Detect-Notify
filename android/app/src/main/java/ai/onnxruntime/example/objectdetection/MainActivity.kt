@@ -2,7 +2,6 @@ package ai.onnxruntime.example.objectdetection
 
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import ai.onnxruntime.extensions.OrtxPackage
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
@@ -75,6 +74,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private lateinit var modelFileName: String
     private lateinit var classSource: String
     private lateinit var yoloConfig: YoloPostProcessor.Config
+    private lateinit var sessionMetadata: OrtSessionFactory.Metadata
 
     private val inferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val isProcessingFrame = AtomicBoolean(false)
@@ -123,11 +123,9 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         modelBytes = loadedModel.bytes
         modelFileName = loadedModel.name
 
-        val sessionOptions = OrtSession.SessionOptions()
-        sessionOptions.registerCustomOpLibrary(OrtxPackage.getLibraryPath())
-        sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        sessionOptions.setIntraOpNumThreads(RealtimePerformanceConfig.INTRA_OP_THREADS)
-        ortSession = ortEnv.createSession(modelBytes, sessionOptions)
+        val sessionSetup = OrtSessionFactory.createFastSession(ortEnv, modelBytes)
+        ortSession = sessionSetup.session
+        sessionMetadata = sessionSetup.metadata
 
         val metadataClasses = readModelClasses(ortSession)
         classes = if (metadataClasses.isNotEmpty()) {
@@ -153,6 +151,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         previewWindowStartMs = SystemClock.elapsedRealtime()
         inferenceWindowStartMs = previewWindowStartMs
         appendLog("ONNX Runtime session initialized in tensor YOLO mode")
+        appendLog("Detector backend: ${sessionMetadata.displayText()}")
         updateHud()
 
         if (!hasCameraPermission()) {
