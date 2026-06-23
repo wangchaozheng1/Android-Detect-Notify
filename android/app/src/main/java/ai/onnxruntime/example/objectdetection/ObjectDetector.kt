@@ -43,44 +43,11 @@ internal class ObjectDetector {
             val inferenceMs = (System.nanoTime() - inferenceStartedNs) / 1_000_000.0
             output.use {
                 val postprocessStartedNs = System.nanoTime()
-                val flatOutput = flattenFloatTensor(output.get(0).value)
+                val flatOutput = FloatTensorFlattener.flatten(output.get(0).value)
                 val detections = YoloPostProcessor.process(flatOutput.values, flatOutput.shape, config)
                 val postprocessMs = (System.nanoTime() - postprocessStartedNs) / 1_000_000.0
                 return Result(detections, inferenceMs, postprocessMs)
             }
         }
     }
-
-    private fun flattenFloatTensor(value: Any?): FlatTensor {
-        val shape = inferShape(value)
-        val values = ArrayList<Float>()
-        appendValues(value, values)
-        return FlatTensor(FloatArray(values.size) { values[it] }, shape)
-    }
-
-    private fun inferShape(value: Any?): IntArray {
-        return when (value) {
-            is FloatArray -> intArrayOf(value.size)
-            is Array<*> -> {
-                val firstChild = value.firstOrNull { it != null }
-                intArrayOf(value.size) + inferShape(firstChild)
-            }
-            is Number -> intArrayOf()
-            else -> throw IllegalArgumentException("Unsupported ONNX output value type ${value?.javaClass?.name ?: "null"}")
-        }
-    }
-
-    private fun appendValues(value: Any?, output: MutableList<Float>) {
-        when (value) {
-            is FloatArray -> value.forEach { output.add(it) }
-            is Array<*> -> value.forEach { appendValues(it, output) }
-            is Number -> output.add(value.toFloat())
-            else -> throw IllegalArgumentException("Unsupported ONNX output value type ${value?.javaClass?.name ?: "null"}")
-        }
-    }
-
-    private data class FlatTensor(
-        val values: FloatArray,
-        val shape: IntArray
-    )
 }

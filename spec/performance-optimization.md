@@ -31,6 +31,14 @@ FPS on the same model and same phone.
 - Keep portrait preview, overlay mapping, model input size, confidence threshold,
   and NMS threshold unchanged.
 
+## Iteration 2 Scope
+
+- Replace the ONNX output flatten path that used `ArrayList<Float>` boxing with a
+  preallocated `FloatArray` flattener.
+- Keep output shape inference and value order unchanged.
+- Continue reporting the same `postprocess` timing field so the impact is visible
+  in emulator or device logs.
+
 ## Non-goals For Iteration 1
 
 - Do not replace the YUV/JPEG preprocessing chain yet.
