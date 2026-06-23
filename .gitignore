@@ -1,0 +1,22 @@
+# Local agent/editor state
+.agents/
+.codex/
+.tmp/
+artifacts/
+
+# Android / Gradle build output
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+
+# Android Studio local files
+android/local.properties
+android/*.iml
+android/.idea/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
