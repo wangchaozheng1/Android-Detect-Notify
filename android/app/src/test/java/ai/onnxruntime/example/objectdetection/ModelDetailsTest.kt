@@ -12,6 +12,7 @@ class ModelDetailsTest {
                 modelBytes = 1234L,
                 modelSha256 = "abcdef123456",
                 ortVersion = "1.18.0",
+                backend = "ONNX XNNPACK",
                 inputDescriptions = listOf("image UINT8 [bytes]"),
                 outputDescriptions = listOf("image_out UINT8 [bytes]", "scaled_box_out_next FLOAT [N,6]"),
                 inferenceInputSize = "640x640",
@@ -39,6 +40,7 @@ class ModelDetailsTest {
         assertTrue(modelText.contains("Size: 1234 bytes"))
         assertTrue(modelText.contains("SHA-256: abcdef12"))
         assertTrue(modelText.contains("ORT: 1.18.0"))
+        assertTrue(modelText.contains("Backend: ONNX XNNPACK"))
         assertTrue(modelText.contains("Inference input: 640x640"))
         assertTrue(modelText.contains("Classes: 80"))
         assertTrue(modelText.contains("Class source: ONNX metadata"))

@@ -189,5 +189,8 @@
   20. Queue control should come from the single in-flight inference guard.
 - Frame logs should expose `preprocess`, `inference`, `postprocess`, and `total`
   timing so the next optimization can target measured bottlenecks.
+- Current fast ONNX backend work is on branch `codex/fast-ncnn-detector`: the
+  app tries ONNX NNAPI, then ONNX XNNPACK, then ONNX CPU fallback, and displays
+  the selected backend in logs/details.
 - The current preprocessing path still goes through bitmap/JPEG conversion; the
   next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.

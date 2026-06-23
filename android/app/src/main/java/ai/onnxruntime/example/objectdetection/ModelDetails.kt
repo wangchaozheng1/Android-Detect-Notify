@@ -5,6 +5,7 @@ internal data class ModelRuntimeDetails(
     val modelBytes: Long,
     val modelSha256: String,
     val ortVersion: String,
+    val backend: String,
     val inputDescriptions: List<String>,
     val outputDescriptions: List<String>,
     val inferenceInputSize: String,
@@ -38,6 +39,7 @@ internal object ModelDetails {
             appendLine("Size: ${details.modelBytes} bytes")
             appendLine("SHA-256: ${details.modelSha256.take(8)}")
             appendLine("ORT: ${details.ortVersion}")
+            appendLine("Backend: ${details.backend}")
             appendLine("Inference input: ${details.inferenceInputSize}")
             appendLine("Classes: ${details.classCount}")
             appendLine("Class source: ${details.classSource}")

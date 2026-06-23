@@ -47,10 +47,11 @@ FPS on the same model and same phone.
 
 ## Next Candidate Optimizations
 
-1. Replace JPEG-based preprocessing with direct YUV to 640x640 RGB NCHW tensor
+1. Benchmark ONNX Runtime fast backends in this order: NNAPI, XNNPACK, CPU
+   fallback. The selected backend must be logged and shown in the details panel.
+2. Replace JPEG-based preprocessing with direct YUV to 640x640 RGB NCHW tensor
    conversion.
-2. Benchmark `INTRA_OP_THREADS` values `1`, `2`, and `4` on emulator and phone.
-3. Evaluate ONNX Runtime XNNPACK or NNAPI availability for Android builds.
+3. Benchmark `INTRA_OP_THREADS` values `1`, `2`, and `4` on emulator and phone.
 4. If ONNX Runtime remains far behind the Ultralytics APK, evaluate an NCNN
    export path as a separate runtime integration.
 

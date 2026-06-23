@@ -874,6 +874,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
                 modelBytes = modelBytes.size.toLong(),
                 modelSha256 = sha256(modelBytes),
                 ortVersion = ortEnv.version,
+                backend = sessionMetadata.displayText(),
                 inputDescriptions = ortSession.inputInfo.map { "${it.key} ${it.value.info}" },
                 outputDescriptions = ortSession.outputInfo.map { "${it.key} ${it.value.info}" },
                 inferenceInputSize = "${MODEL_INPUT_SIZE}x$MODEL_INPUT_SIZE",
