@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         val sessionOptions = OrtSession.SessionOptions()
         sessionOptions.registerCustomOpLibrary(OrtxPackage.getLibraryPath())
         sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        sessionOptions.setIntraOpNumThreads(INTRA_OP_THREADS)
+        sessionOptions.setIntraOpNumThreads(RealtimePerformanceConfig.INTRA_OP_THREADS)
         ortSession = ortEnv.createSession(modelBytes, sessionOptions)
 
         val metadataClasses = readModelClasses(ortSession)
@@ -534,7 +534,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         val image = reader.acquireLatestImage() ?: return
         val nowMs = SystemClock.elapsedRealtime()
         lastFrameMs = nowMs
-        if (nowMs - lastAcceptedFrameMs < MIN_INFERENCE_INTERVAL_MS) {
+        if (nowMs - lastAcceptedFrameMs < RealtimePerformanceConfig.MIN_INFERENCE_INTERVAL_MS) {
             droppedFrames.incrementAndGet()
             image.close()
             return
@@ -551,7 +551,12 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         val frameId = frameCounter.incrementAndGet()
         inferenceScope.launch {
             val preparedFrame = try {
-                image.toPreparedFrame(rotationDegrees)
+                val preprocessStartedNs = SystemClock.elapsedRealtimeNanos()
+                image.toPreparedFrame(rotationDegrees).withTiming(
+                    FrameTiming(
+                        preprocessMs = (SystemClock.elapsedRealtimeNanos() - preprocessStartedNs) / 1_000_000.0
+                    )
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to convert camera frame", e)
                 withContext(Dispatchers.Main) {
@@ -573,15 +578,18 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     }
 
     private suspend fun runObjectDetection(frameId: Int, frame: PreparedFrame) {
-        val startedNs = SystemClock.elapsedRealtimeNanos()
         try {
             val result = objectDetector.detect(frame.tensor, ortEnv, ortSession, yoloConfig)
-            val inferenceMs = (SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000.0
+            val mappingStartedNs = SystemClock.elapsedRealtimeNanos()
             val detections = result.detections.map { CoordinateMapper.map(it, frame.transform) }
+            val mappingMs = (SystemClock.elapsedRealtimeNanos() - mappingStartedNs) / 1_000_000.0
+            val timing = frame.timing
+                .withInference(result.inferenceMs)
+                .withPostprocess(result.postprocessMs + mappingMs)
             withContext(Dispatchers.Main) {
                 detectionOverlayView.setDetections(detections, classes)
                 overlayUpdates.incrementAndGet()
-                updateInferenceMetrics(frameId, detections.size, inferenceMs)
+                updateInferenceMetrics(frameId, detections.size, timing)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Exception caught when performing object detection", e)
@@ -593,7 +601,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    private fun updateInferenceMetrics(frameId: Int, objectCount: Int, inferenceMs: Double) {
+    private fun updateInferenceMetrics(frameId: Int, objectCount: Int, timing: FrameTiming) {
         inferenceFramesInWindow += 1
         val nowMs = SystemClock.elapsedRealtime()
         val windowMs = nowMs - inferenceWindowStartMs
@@ -603,7 +611,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             inferenceWindowStartMs = nowMs
         }
 
-        lastInferenceMs = inferenceMs
+        lastInferenceMs = timing.inferenceMs
         lastObjectCount = objectCount
         updateHud()
 
@@ -612,10 +620,13 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLog(
                 String.format(
                     Locale.US,
-                    "frame=%d objects=%d inference=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d",
+                    "frame=%d objects=%d preprocess=%.0fms inference=%.0fms postprocess=%.0fms total=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d",
                     frameId,
                     objectCount,
-                    inferenceMs,
+                    timing.preprocessMs,
+                    timing.inferenceMs,
+                    timing.postprocessMs,
+                    timing.totalMs,
                     currentPreviewFps,
                     currentInferenceFps,
                     droppedFrames.getAndSet(0),
@@ -917,8 +928,13 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
     private data class PreparedFrame(
         val tensor: FloatArray,
-        val transform: FrameTransform
-    )
+        val transform: FrameTransform,
+        val timing: FrameTiming = FrameTiming(preprocessMs = 0.0)
+    ) {
+        fun withTiming(timing: FrameTiming): PreparedFrame {
+            return copy(timing = timing)
+        }
+    }
 
     private data class LoadedModel(
         val name: String,
@@ -939,8 +955,6 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         private const val MAX_LOG_LINES = 200
         private const val FPS_WINDOW_MS = 1000L
         private const val FRAME_LOG_INTERVAL_MS = 900L
-        private const val MIN_INFERENCE_INTERVAL_MS = 120L
-        private const val INTRA_OP_THREADS = 2
         private const val CONFIDENCE_THRESHOLD = 0.25f
         private const val NMS_IOU_THRESHOLD = 0.45f
         private const val MODEL_ASSET_FILE_NAME = "yolov8n.onnx"

@@ -7,7 +7,9 @@ import java.nio.FloatBuffer
 import java.util.Collections
 
 internal data class Result(
-    val detections: List<DetectionBox>
+    val detections: List<DetectionBox>,
+    val inferenceMs: Double,
+    val postprocessMs: Double
 )
 
 internal class ObjectDetector {
@@ -36,10 +38,15 @@ internal class ObjectDetector {
         )
 
         tensor.use {
+            val inferenceStartedNs = System.nanoTime()
             val output = ortSession.run(Collections.singletonMap(inputName, tensor))
+            val inferenceMs = (System.nanoTime() - inferenceStartedNs) / 1_000_000.0
             output.use {
+                val postprocessStartedNs = System.nanoTime()
                 val flatOutput = flattenFloatTensor(output.get(0).value)
-                return Result(YoloPostProcessor.process(flatOutput.values, flatOutput.shape, config))
+                val detections = YoloPostProcessor.process(flatOutput.values, flatOutput.shape, config)
+                val postprocessMs = (System.nanoTime() - postprocessStartedNs) / 1_000_000.0
+                return Result(detections, inferenceMs, postprocessMs)
             }
         }
     }

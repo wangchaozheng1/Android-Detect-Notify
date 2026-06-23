@@ -36,6 +36,11 @@ preprocess: camera frame -> upright bitmap -> letterbox 640x640 -> RGB float ten
 The app uses the first model input name reported by ONNX Runtime, so the input
 may be named `images`, `input`, or another exporter-specific name.
 
+Current performance instrumentation logs preprocessing, ONNX Runtime execution,
+postprocessing, and total frame time separately. The current preprocessing path
+is intentionally documented as bitmap-based; direct YUV to tensor conversion is
+the next planned optimization, not the current contract.
+
 ## Supported Raw Output Layouts
 
 The app-side parser supports these common YOLO layouts:

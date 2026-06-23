@@ -181,3 +181,13 @@
 4. 保持 UI 简洁可调试：全屏画面、overlay 检测框、FPS、延迟、设置面板和可复制日志。
 5. 建立可复用的 smoke test 和设备测试流程。
 6. 后续再讨论模型管理、参数配置、截图/录像、性能基准、发布包体积优化等扩展。
+
+## Current Performance Focus
+
+- Current optimization spec: `spec/performance-optimization.md`.
+- The app must not use an artificial minimum inference interval to cap FPS below
+  20. Queue control should come from the single in-flight inference guard.
+- Frame logs should expose `preprocess`, `inference`, `postprocess`, and `total`
+  timing so the next optimization can target measured bottlenecks.
+- The current preprocessing path still goes through bitmap/JPEG conversion; the
+  next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.
