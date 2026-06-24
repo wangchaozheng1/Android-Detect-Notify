@@ -330,9 +330,15 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             val characteristics = manager.getCameraCharacteristics(cameraId)
             sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
             previewSize = choosePreviewSize(characteristics)
-            val selectedPreviewSize = previewSize ?: Size(TARGET_PREVIEW_WIDTH, TARGET_PREVIEW_HEIGHT)
+            val selectedPreviewSize = previewSize ?: Size(
+                CameraStreamConfig.TARGET_PREVIEW_WIDTH,
+                CameraStreamConfig.TARGET_PREVIEW_HEIGHT
+            )
             inferenceSize = chooseInferenceSize(characteristics, selectedPreviewSize)
-            val selectedInferenceSize = inferenceSize ?: Size(TARGET_INFERENCE_WIDTH, TARGET_INFERENCE_HEIGHT)
+            val selectedInferenceSize = inferenceSize ?: Size(
+                CameraStreamConfig.TARGET_INFERENCE_WIDTH,
+                CameraStreamConfig.TARGET_INFERENCE_HEIGHT
+            )
 
             previewTextureView.surfaceTexture?.setDefaultBufferSize(
                 selectedPreviewSize.width,
@@ -423,28 +429,26 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
         return chooseSize(
             sizes,
-            TARGET_PREVIEW_WIDTH,
-            TARGET_PREVIEW_HEIGHT,
-            MAX_PREVIEW_WIDTH,
-            MAX_PREVIEW_HEIGHT
+            CameraStreamConfig.TARGET_PREVIEW_WIDTH,
+            CameraStreamConfig.TARGET_PREVIEW_HEIGHT,
+            CameraStreamConfig.MAX_PREVIEW_WIDTH,
+            CameraStreamConfig.MAX_PREVIEW_HEIGHT
         )
     }
 
     private fun chooseInferenceSize(characteristics: CameraCharacteristics, previewSize: Size): Size {
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
-        val targetSize = PreviewGeometry.scaleDownToFit(
+        val targetSize = CameraStreamConfig.inferenceTargetForPreview(
             width = previewSize.width,
-            height = previewSize.height,
-            maxWidth = TARGET_INFERENCE_WIDTH,
-            maxHeight = TARGET_INFERENCE_HEIGHT
+            height = previewSize.height
         )
         return chooseSize(
             sizes,
             targetSize.width,
             targetSize.height,
-            TARGET_INFERENCE_WIDTH,
-            TARGET_INFERENCE_HEIGHT
+            CameraStreamConfig.TARGET_INFERENCE_WIDTH,
+            CameraStreamConfig.TARGET_INFERENCE_HEIGHT
         )
     }
 
@@ -985,12 +989,6 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     companion object {
         private const val REQUEST_CAMERA_PERMISSION = 10
         private const val MODEL_INPUT_SIZE = 640
-        private const val TARGET_PREVIEW_WIDTH = 1920
-        private const val TARGET_PREVIEW_HEIGHT = 1080
-        private const val MAX_PREVIEW_WIDTH = 1920
-        private const val MAX_PREVIEW_HEIGHT = 1080
-        private const val TARGET_INFERENCE_WIDTH = 1280
-        private const val TARGET_INFERENCE_HEIGHT = 720
         private const val IMAGE_READER_MAX_IMAGES = 2
         private const val JPEG_QUALITY = 75
         private const val MAX_LOG_LINES = 200

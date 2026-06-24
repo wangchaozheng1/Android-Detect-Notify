@@ -199,5 +199,8 @@
 - When NCNN initializes successfully, the app intentionally avoids creating an
   ONNX Runtime session at startup because ORT session creation crashed on the
   x86_64 emulator during 2026-06-24 smoke testing.
+- Current inference capture target is `640x360` while preview remains
+  `1920x1080`. The model input is still `640x640`; the lower 16:9 capture stream
+  is intended to reduce preprocessing cost before the later direct YUV path.
 - The current preprocessing path still goes through bitmap/JPEG conversion; the
   next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.

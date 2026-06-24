@@ -76,6 +76,28 @@ FPS on the same model and same phone.
 - JNI currently accepts the existing RGB NCHW `FloatArray`; preprocessing is
   still Kotlin/Bitmap/JPEG based and remains a major expected bottleneck.
 
+## Iteration 4 Lower Inference Capture Stream
+
+- User phone evidence after NCNN CPU integration showed about `8.5` inference
+  FPS with `preview=1920x1080` and `inference=1280x720`.
+- Stage timings from the phone were typically:
+  - `preprocess`: about `20-41ms`, often around `30ms`
+  - `inference`: about `51-72ms`, often around `60ms`
+  - `postprocess`: about `4-10ms`
+  - `total`: about `90-110ms`
+- Because the model input remains `640x640` and a 16:9 camera frame letterboxes
+  to an effective `640x360` image area, the inference capture stream now targets
+  `640x360` instead of `1280x720`.
+- Preview remains `1920x1080` target quality. Only the ImageReader inference
+  capture stream is reduced.
+- Expected benefit: reduce YUV/JPEG/Bitmap preprocessing cost and camera stream
+  bandwidth while preserving the same 16:9 geometry for overlay mapping.
+- Required phone validation:
+  - Details/log line should show `Opening camera ... preview=1920x1080 inference=640x360` or nearest device-supported 16:9 size not exceeding `640x360`.
+  - Compare a 20-30 second copied log against the previous `8.5 FPS` baseline.
+  - If `preprocess` does not drop meaningfully, the next optimization remains
+    direct YUV to RGB NCHW conversion.
+
 ## 2026-06-24 Emulator Smoke Evidence
 
 - Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.
