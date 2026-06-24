@@ -123,6 +123,41 @@ is NCNN thread tuning.
   - If 4 threads regress or heat/throttle quickly, revert NCNN threads to `2`
     and proceed to direct YUV preprocessing.
 
+## Iteration 6 Preview Geometry Correction
+
+User visual feedback after the low-resolution capture experiment:
+
+- Preview still looked stretched vertically.
+- Detection boxes looked too large, leaving too much empty space around targets.
+
+Root cause analysis:
+
+- `TextureView` was using an identity transform, so the camera buffer could be
+  stretched to the full portrait view.
+- Overlay mapping used `stretchMapping`, so boxes were mapped through separate X
+  and Y scales instead of the same aspect-preserving transform.
+- The previous inference size selection allowed a `320x240` 4:3 stream while
+  preview was `1920x1080` 16:9, which can cause Camera HAL crop differences and
+  worsen box alignment.
+
+Fix:
+
+- Preview `TextureView` now uses an aspect-preserving center-crop transform.
+- Overlay mapping now uses the same center-crop geometry instead of stretch
+  mapping.
+- Inference stream size selection now prioritizes matching the preview aspect
+  ratio. If `640x360` is unavailable, it should prefer a larger 16:9 stream such
+  as `1280x720` over a smaller 4:3 stream such as `320x240`.
+
+Validation target:
+
+- Phone logs should no longer select `inference=320x240` when a 16:9 YUV size is
+  available.
+- The image should no longer look vertically stretched.
+- Boxes may become tighter/aligned differently because preview and overlay now
+  share center-crop geometry. If boxes are still loose after this, inspect YOLO
+  raw output decode or class-specific box quality next.
+
 ## 2026-06-24 Emulator Smoke Evidence
 
 - Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.

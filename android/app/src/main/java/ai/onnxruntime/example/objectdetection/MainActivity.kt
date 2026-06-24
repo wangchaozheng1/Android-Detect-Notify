@@ -17,6 +17,7 @@ import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.YuvImage
 import android.hardware.camera2.CameraAccessException
@@ -59,6 +60,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
@@ -439,26 +441,22 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private fun chooseInferenceSize(characteristics: CameraCharacteristics, previewSize: Size): Size {
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+        val availableSizes = sizes.map { PreviewViewport(it.width, it.height, 0, 0) }
         if (sizes.isNotEmpty()) {
             appendLog(
                 "Supported inference YUV sizes: ${
                     CameraStreamConfig.formatSupportedInferenceSizes(
-                        sizes.map { PreviewViewport(it.width, it.height, 0, 0) }
+                        availableSizes
                     )
                 }"
             )
         }
-        val targetSize = CameraStreamConfig.inferenceTargetForPreview(
-            width = previewSize.width,
-            height = previewSize.height
+        val selected = CameraStreamConfig.chooseInferenceSize(
+            availableSizes = availableSizes,
+            previewWidth = previewSize.width,
+            previewHeight = previewSize.height
         )
-        return chooseSize(
-            sizes,
-            targetSize.width,
-            targetSize.height,
-            CameraStreamConfig.TARGET_INFERENCE_WIDTH,
-            CameraStreamConfig.TARGET_INFERENCE_HEIGHT
-        )
+        return Size(selected.width, selected.height)
     }
 
     private fun chooseSize(
@@ -480,7 +478,31 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     }
 
     private fun configurePreviewTransform(size: Size) {
-        previewTextureView.setTransform(Matrix())
+        val viewWidth = previewTextureView.width.toFloat()
+        val viewHeight = previewTextureView.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) {
+            return
+        }
+
+        val rotationDegrees = getFrameRotationDegrees()
+        val displaySize = rotatedSize(size, rotationDegrees)
+        val viewRect = RectF(0f, 0f, viewWidth, viewHeight)
+        val bufferRect = RectF(0f, 0f, displaySize.width.toFloat(), displaySize.height.toFloat())
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
+
+        val matrix = Matrix()
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+        val scale = max(
+            viewWidth / displaySize.width.coerceAtLeast(1).toFloat(),
+            viewHeight / displaySize.height.coerceAtLeast(1).toFloat()
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        if (rotationDegrees == 90 || rotationDegrees == 270) {
+            matrix.postRotate(rotationDegrees.toFloat(), centerX, centerY)
+        }
+        previewTextureView.setTransform(matrix)
     }
 
     private fun rotatedSize(size: Size, rotationDegrees: Int): Size {
@@ -782,11 +804,11 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     }
 
     private fun calculatePreviewMapping(sourceWidth: Int, sourceHeight: Int): PreviewMapping {
-        return PreviewGeometry.stretchMapping(
+        return CameraStreamConfig.previewMappingForOverlay(
             sourceWidth = sourceWidth,
             sourceHeight = sourceHeight,
-            viewWidth = detectionOverlayView.width.coerceAtLeast(1),
-            viewHeight = detectionOverlayView.height.coerceAtLeast(1)
+            overlayWidth = detectionOverlayView.width.coerceAtLeast(1),
+            overlayHeight = detectionOverlayView.height.coerceAtLeast(1)
         )
     }
 

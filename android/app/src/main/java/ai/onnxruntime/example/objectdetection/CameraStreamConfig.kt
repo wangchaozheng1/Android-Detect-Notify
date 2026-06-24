@@ -1,5 +1,7 @@
 package ai.onnxruntime.example.objectdetection
 
+import kotlin.math.abs
+
 internal object CameraStreamConfig {
     const val TARGET_PREVIEW_WIDTH = 1920
     const val TARGET_PREVIEW_HEIGHT = 1080
@@ -20,4 +22,48 @@ internal object CameraStreamConfig {
     fun formatSupportedInferenceSizes(sizes: List<PreviewViewport>): String {
         return sizes.joinToString(separator = ", ") { "${it.width}x${it.height}" }
     }
+
+    fun chooseInferenceSize(
+        availableSizes: List<PreviewViewport>,
+        previewWidth: Int,
+        previewHeight: Int
+    ): PreviewViewport {
+        if (availableSizes.isEmpty()) {
+            return inferenceTargetForPreview(previewWidth, previewHeight)
+        }
+
+        val target = inferenceTargetForPreview(previewWidth, previewHeight)
+        val previewAspect = previewWidth.coerceAtLeast(1) / previewHeight.coerceAtLeast(1).toFloat()
+        val targetArea = target.width * target.height
+        val sameAspectCandidates = availableSizes
+            .filter { aspectError(it, previewAspect) <= MAX_ASPECT_ERROR }
+            .ifEmpty { availableSizes }
+
+        return sameAspectCandidates.minWithOrNull(
+            compareBy<PreviewViewport> { if (it.width >= target.width && it.height >= target.height) 0 else 1 }
+                .thenBy { abs(it.width * it.height - targetArea) }
+                .thenBy { aspectError(it, previewAspect) }
+        ) ?: availableSizes.first()
+    }
+
+    fun previewMappingForOverlay(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        overlayWidth: Int,
+        overlayHeight: Int
+    ): PreviewMapping {
+        return PreviewGeometry.centerCropMapping(
+            sourceWidth = sourceWidth,
+            sourceHeight = sourceHeight,
+            viewWidth = overlayWidth,
+            viewHeight = overlayHeight
+        )
+    }
+
+    private fun aspectError(size: PreviewViewport, targetAspect: Float): Float {
+        val aspect = size.width.coerceAtLeast(1) / size.height.coerceAtLeast(1).toFloat()
+        return abs(aspect - targetAspect)
+    }
+
+    private const val MAX_ASPECT_ERROR = 0.02f
 }
