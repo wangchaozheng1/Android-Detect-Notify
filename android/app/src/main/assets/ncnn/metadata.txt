@@ -1,0 +1,11 @@
+model_name=yolov8n
+format=ncnn
+source_model=../yolov8n.onnx
+input_name=in0
+output_name=out0
+input_size=640
+class_count=80
+layout=RGB_NCHW_FLOAT32
+range=0.0..1.0
+converter=pnnx
+converter_args=inputshape=[1,3,640,640]f32 fp16=1

@@ -1,5 +1,7 @@
 # Fast NCNN Detector Design
 
+Status: implemented through first NCNN CPU runtime smoke on 2026-06-24.
+
 ## Goal
 
 Build a fast Android detector variant from the current raw YOLO ONNX app, aiming
@@ -59,8 +61,8 @@ panel.
 Expected NCNN assets:
 
 ```text
-android/app/src/main/assets/ncnn/yolov8n.param
-android/app/src/main/assets/ncnn/yolov8n.bin
+android/app/src/main/assets/ncnn/yolov8n.ncnn.param
+android/app/src/main/assets/ncnn/yolov8n.ncnn.bin
 android/app/src/main/assets/ncnn/metadata.txt
 ```
 
@@ -70,8 +72,8 @@ bridge, for example:
 ```text
 input_size=640
 class_count=80
-input_name=images
-output_name=output0
+input_name=in0
+output_name=out0
 ```
 
 If conversion tooling is unavailable on the development machine, the app should
@@ -109,9 +111,20 @@ P0 for first version:
 
 - Debug APK builds.
 - Unit tests pass.
-- App starts on emulator and falls back cleanly if NCNN assets/runtime are
-  unavailable.
-- Existing ONNX detection path still works.
+- App starts on emulator with NCNN assets/runtime available.
+- App logs active backend as `NCNN CPU`.
+- Existing ONNX detection path remains as fallback when NCNN initialization
+  fails.
+
+2026-06-24 emulator smoke result:
+
+- `sdk_gphone16k_x86_64` installed and launched the debug APK.
+- NCNN model loaded from assets with input `in0`, output `out0`, threads `2`.
+- Camera streams started and frame logs reported objects, preprocessing,
+  inference, postprocess, total time, preview FPS, inference FPS, dropped frames,
+  and overlay count.
+- x86_64 emulator performance was low (`0.2-0.3` inference FPS in the captured
+  sample) and is not considered representative of the ARM64 phone target.
 
 P1 for phone validation after NCNN assets are present:
 

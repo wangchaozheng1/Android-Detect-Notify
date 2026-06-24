@@ -1,6 +1,6 @@
 # Performance Optimization Spec
 
-Status: draft, created 2026-06-23.
+Status: draft, created 2026-06-23. Updated 2026-06-24 for NCNN runtime work.
 
 ## Goal
 
@@ -47,13 +47,59 @@ FPS on the same model and same phone.
 
 ## Next Candidate Optimizations
 
-1. Benchmark ONNX Runtime fast backends in this order: NNAPI, XNNPACK, CPU
-   fallback. The selected backend must be logged and shown in the details panel.
+1. Benchmark the new NCNN CPU backend on the user's ARM64 phone. The emulator
+   smoke test proves that NCNN loads and runs, but x86_64 emulator timings are
+   not representative of phone performance.
 2. Replace JPEG-based preprocessing with direct YUV to 640x640 RGB NCHW tensor
    conversion.
-3. Benchmark `INTRA_OP_THREADS` values `1`, `2`, and `4` on emulator and phone.
-4. If ONNX Runtime remains far behind the Ultralytics APK, evaluate an NCNN
-   export path as a separate runtime integration.
+3. Benchmark `INTRA_OP_THREADS` values `1`, `2`, and `4` for both NCNN CPU and
+   ONNX fallback on phone.
+4. If NCNN CPU remains below target, evaluate NCNN Vulkan or TFLite/LiteRT GPU
+   with the same `yolov8n` model family.
+
+## Iteration 3 NCNN Runtime
+
+- `yolov8n.onnx` was converted to NCNN with `pnnx`, input shape
+  `[1,3,640,640]f32`, and `fp16=1`.
+- NCNN assets live under `android/app/src/main/assets/ncnn/`:
+  - `yolov8n.ncnn.param`
+  - `yolov8n.ncnn.bin`
+  - `metadata.txt`
+- Android native libraries are packaged for:
+  - `arm64-v8a` for phone testing
+  - `x86_64` for emulator smoke testing
+- The app now tries NCNN first. If NCNN native libraries or assets fail to load,
+  it falls back to the ONNX Runtime fast session path.
+- When NCNN loads successfully, the app does not create an ONNX Runtime session
+  at startup. This avoids an observed x86_64 emulator crash in ORT session
+  creation while keeping ONNX as a fallback path when NCNN is unavailable.
+- JNI currently accepts the existing RGB NCHW `FloatArray`; preprocessing is
+  still Kotlin/Bitmap/JPEG based and remains a major expected bottleneck.
+
+## 2026-06-24 Emulator Smoke Evidence
+
+- Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.
+- Build command: `.\gradlew.bat --no-daemon :app:testDebugUnitTest :app:assembleDebug`.
+- Result: build and unit tests passed; debug APK generated.
+- APK size observed: `139321463` bytes.
+- APK inspection confirmed packaged files:
+  - `lib/arm64-v8a/libncnn.so`
+  - `lib/arm64-v8a/libncnn_bridge.so`
+  - `lib/x86_64/libncnn.so`
+  - `lib/x86_64/libncnn_bridge.so`
+  - `assets/ncnn/yolov8n.ncnn.param`
+  - `assets/ncnn/yolov8n.ncnn.bin`
+- Emulator install result: `adb install -r ... app-debug.apk` returned
+  `Success`.
+- Runtime log evidence:
+  - `Loaded NCNN model param=ncnn/yolov8n.ncnn.param bin=ncnn/yolov8n.ncnn.bin input=in0 output=out0 threads=2`
+  - `Detector backend: NCNN CPU`
+  - `Camera preview and inference streams started`
+  - `frame=1 objects=2 preprocess=525ms inference=800ms postprocess=597ms total=1923ms previewFps=26.6 inferenceFps=0.2 dropped=58 overlays=1`
+  - `frame=2 objects=1 preprocess=697ms inference=1247ms postprocess=1275ms total=3219ms previewFps=25.8 inferenceFps=0.3 dropped=98 overlays=2`
+- Interpretation: the x86_64 emulator verifies startup, camera, NCNN inference,
+  postprocess, and overlay update plumbing. It is not a phone performance pass;
+  ARM64 phone benchmarking is still required for the 15-20 FPS target.
 
 ## Evidence Requirements
 

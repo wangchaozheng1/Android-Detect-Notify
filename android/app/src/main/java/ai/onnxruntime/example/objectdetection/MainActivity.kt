@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private lateinit var classSource: String
     private lateinit var yoloConfig: YoloPostProcessor.Config
     private lateinit var sessionMetadata: OrtSessionFactory.Metadata
+    private var ncnnObjectDetector: NcnnObjectDetector? = null
+    private var activeDetectorBackend: String = ""
 
     private val inferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val isProcessingFrame = AtomicBoolean(false)
@@ -123,20 +125,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         modelBytes = loadedModel.bytes
         modelFileName = loadedModel.name
 
-        val sessionSetup = OrtSessionFactory.createFastSession(ortEnv, modelBytes)
-        ortSession = sessionSetup.session
-        sessionMetadata = sessionSetup.metadata
-
-        val metadataClasses = readModelClasses(ortSession)
-        classes = if (metadataClasses.isNotEmpty()) {
-            appendLog("Loaded ${metadataClasses.size} classes from ONNX metadata")
-            classSource = "ONNX metadata"
-            metadataClasses
-        } else {
-            appendLog("ONNX metadata has no class names; using bundled classes.txt")
-            classSource = "classes.txt fallback"
-            readClasses()
-        }
+        initializeDetectorRuntime()
         yoloConfig = YoloPostProcessor.Config(
             inputWidth = MODEL_INPUT_SIZE,
             inputHeight = MODEL_INPUT_SIZE,
@@ -150,8 +139,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
         previewWindowStartMs = SystemClock.elapsedRealtime()
         inferenceWindowStartMs = previewWindowStartMs
-        appendLog("ONNX Runtime session initialized in tensor YOLO mode")
-        appendLog("Detector backend: ${sessionMetadata.displayText()}")
+        appendLog("Detector backend: $activeDetectorBackend")
         updateHud()
 
         if (!hasCameraPermission()) {
@@ -168,7 +156,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
-        if (::ortSession.isInitialized && hasCameraPermission() && previewTextureView.isAvailable && cameraDevice == null) {
+        if (isDetectorReady() && hasCameraPermission() && previewTextureView.isAvailable && cameraDevice == null) {
             startCamera()
         }
     }
@@ -188,6 +176,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
     override fun onDestroy() {
         inferenceScope.cancel()
+        ncnnObjectDetector?.close()
+        ncnnObjectDetector = null
         if (::ortSession.isInitialized) {
             ortSession.close()
         }
@@ -215,7 +205,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        if (hasCameraPermission() && ::ortSession.isInitialized) {
+        if (hasCameraPermission() && isDetectorReady()) {
             startCamera()
         }
     }
@@ -269,6 +259,42 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLog("Failed to read ONNX class metadata: ${e.message}")
             emptyList()
         }
+    }
+
+    private fun initializeDetectorRuntime() {
+        val ncnnSetup = NcnnObjectDetector.create(this)
+        val ncnnDetector = ncnnSetup.detector
+        if (ncnnDetector != null) {
+            ncnnObjectDetector = ncnnDetector
+            activeDetectorBackend = NcnnModelAssets.DISPLAY_NAME
+            appendLog("NCNN backend initialized from ${NcnnModelAssets.PARAM_ASSET_PATH}")
+            appendLog("Using bundled classes.txt for NCNN runtime")
+            classSource = "classes.txt fallback"
+            classes = readClasses()
+            return
+        }
+
+        appendLog("NCNN backend unavailable: ${ncnnSetup.errorMessage ?: "unknown"}")
+        val sessionSetup = OrtSessionFactory.createFastSession(ortEnv, modelBytes)
+        ortSession = sessionSetup.session
+        sessionMetadata = sessionSetup.metadata
+        val metadataClasses = readModelClasses(ortSession)
+        classes = if (metadataClasses.isNotEmpty()) {
+            appendLog("Loaded ${metadataClasses.size} classes from ONNX metadata")
+            classSource = "ONNX metadata"
+            metadataClasses
+        } else {
+            appendLog("ONNX metadata has no class names; using bundled classes.txt")
+            classSource = "classes.txt fallback"
+            readClasses()
+        }
+        activeDetectorBackend = sessionMetadata.displayText()
+        appendLog("ONNX Runtime session initialized in tensor YOLO mode")
+        appendLog("Falling back to ${sessionMetadata.displayText()}")
+    }
+
+    private fun isDetectorReady(): Boolean {
+        return ncnnObjectDetector != null || ::ortSession.isInitialized
     }
 
     private fun hasCameraPermission(): Boolean {
@@ -578,7 +604,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
     private suspend fun runObjectDetection(frameId: Int, frame: PreparedFrame) {
         try {
-            val result = objectDetector.detect(frame.tensor, ortEnv, ortSession, yoloConfig)
+            val result = ncnnObjectDetector?.detect(frame.tensor, yoloConfig)
+                ?: objectDetector.detect(frame.tensor, ortEnv, ortSession, yoloConfig)
             val mappingStartedNs = SystemClock.elapsedRealtimeNanos()
             val detections = result.detections.map { CoordinateMapper.map(it, frame.transform) }
             val mappingMs = (SystemClock.elapsedRealtimeNanos() - mappingStartedNs) / 1_000_000.0
@@ -873,10 +900,10 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
                 modelFileName = modelFileName,
                 modelBytes = modelBytes.size.toLong(),
                 modelSha256 = sha256(modelBytes),
-                ortVersion = ortEnv.version,
-                backend = sessionMetadata.displayText(),
-                inputDescriptions = ortSession.inputInfo.map { "${it.key} ${it.value.info}" },
-                outputDescriptions = ortSession.outputInfo.map { "${it.key} ${it.value.info}" },
+                ortVersion = if (::ortSession.isInitialized) ortEnv.version else "not used",
+                backend = activeDetectorBackend.ifBlank { sessionMetadata.displayText() },
+                inputDescriptions = inputDescriptions(),
+                outputDescriptions = outputDescriptions(),
                 inferenceInputSize = "${MODEL_INPUT_SIZE}x$MODEL_INPUT_SIZE",
                 classCount = classes.size,
                 classSource = classSource,
@@ -914,6 +941,20 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLine("== Logs ==")
             append(logBuffer.copyText())
         }
+    }
+
+    private fun inputDescriptions(): List<String> {
+        if (::ortSession.isInitialized) {
+            return ortSession.inputInfo.map { "${it.key} ${it.value.info}" }
+        }
+        return listOf("${NcnnModelAssets.INPUT_NAME} FLOAT [1, 3, ${NcnnModelAssets.INPUT_SIZE}, ${NcnnModelAssets.INPUT_SIZE}]")
+    }
+
+    private fun outputDescriptions(): List<String> {
+        if (::ortSession.isInitialized) {
+            return ortSession.outputInfo.map { "${it.key} ${it.value.info}" }
+        }
+        return listOf("${NcnnModelAssets.OUTPUT_NAME} FLOAT [1, ${classes.size + 4}, ${NcnnModelAssets.CANDIDATE_COUNT}]")
     }
 
     private fun copyToClipboard(label: String, text: String) {
