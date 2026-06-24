@@ -16,4 +16,8 @@ internal object CameraStreamConfig {
             maxHeight = TARGET_INFERENCE_HEIGHT
         )
     }
+
+    fun formatSupportedInferenceSizes(sizes: List<PreviewViewport>): String {
+        return sizes.joinToString(separator = ", ") { "${it.width}x${it.height}" }
+    }
 }

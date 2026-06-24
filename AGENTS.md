@@ -202,5 +202,10 @@
 - Current inference capture target is `640x360` while preview remains
   `1920x1080`. The model input is still `640x640`; the lower 16:9 capture stream
   is intended to reduce preprocessing cost before the later direct YUV path.
+- NCNN has a separate thread setting: `RealtimePerformanceConfig.NCNN_THREADS`.
+  Current experiment value is `4`; ONNX fallback remains on
+  `INTRA_OP_THREADS = 2`.
+- Startup logs include `Supported inference YUV sizes: ...` so device-specific
+  ImageReader size selection can be debugged from copied app logs.
 - The current preprocessing path still goes through bitmap/JPEG conversion; the
   next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.

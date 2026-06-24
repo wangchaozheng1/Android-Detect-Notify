@@ -14,4 +14,10 @@ class RealtimePerformanceConfigTest {
     fun singleFrameInFlightRemainsTheQueueControl() {
         assertEquals(1, RealtimePerformanceConfig.MAX_IN_FLIGHT_FRAMES)
     }
+
+    @Test
+    fun ncnnThreadCountCanBeTunedIndependentlyFromOnnxRuntime() {
+        assertEquals(4, RealtimePerformanceConfig.NCNN_THREADS)
+        assertEquals(2, RealtimePerformanceConfig.INTRA_OP_THREADS)
+    }
 }

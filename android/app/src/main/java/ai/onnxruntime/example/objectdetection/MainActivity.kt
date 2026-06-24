@@ -439,6 +439,15 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private fun chooseInferenceSize(characteristics: CameraCharacteristics, previewSize: Size): Size {
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+        if (sizes.isNotEmpty()) {
+            appendLog(
+                "Supported inference YUV sizes: ${
+                    CameraStreamConfig.formatSupportedInferenceSizes(
+                        sizes.map { PreviewViewport(it.width, it.height, 0, 0) }
+                    )
+                }"
+            )
+        }
         val targetSize = CameraStreamConfig.inferenceTargetForPreview(
             width = previewSize.width,
             height = previewSize.height

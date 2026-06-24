@@ -98,6 +98,31 @@ FPS on the same model and same phone.
   - If `preprocess` does not drop meaningfully, the next optimization remains
     direct YUV to RGB NCHW conversion.
 
+Phone evidence after this change showed:
+
+- Actual selected stream was `inference=320x240`, not the requested `640x360`.
+- `preprocess` improved to about `11-20ms`.
+- `inference` remained about `55-72ms`.
+- Overall inference FPS improved to about `10 FPS`.
+
+This confirms capture stream reduction helps preprocessing. The next experiment
+is NCNN thread tuning.
+
+## Iteration 5 NCNN Thread Tuning And Size Diagnostics
+
+- NCNN now uses `RealtimePerformanceConfig.NCNN_THREADS = 4`.
+- ONNX Runtime fallback remains on `INTRA_OP_THREADS = 2`.
+- Startup logs now include `Supported inference YUV sizes: ...` before selecting
+  the ImageReader stream. This is needed because the phone selected `320x240`,
+  suggesting it may not expose `640x360` for `YUV_420_888`.
+- Required phone validation:
+  - Native log should show `threads=4` when loading the NCNN model.
+  - Copied app logs should include `Supported inference YUV sizes: ...`.
+  - Compare `inference` timing and `inferenceFps` against the previous
+    `threads=2` baseline of about `55-72ms` and `10 FPS`.
+  - If 4 threads regress or heat/throttle quickly, revert NCNN threads to `2`
+    and proceed to direct YUV preprocessing.
+
 ## 2026-06-24 Emulator Smoke Evidence
 
 - Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.

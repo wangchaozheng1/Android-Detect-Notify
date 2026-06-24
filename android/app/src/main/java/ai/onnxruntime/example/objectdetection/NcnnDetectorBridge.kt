@@ -46,7 +46,7 @@ internal class NcnnDetectorBridge private constructor(
                     NcnnModelAssets.BIN_ASSET_PATH,
                     NcnnModelAssets.INPUT_NAME,
                     NcnnModelAssets.OUTPUT_NAME,
-                    RealtimePerformanceConfig.INTRA_OP_THREADS
+                    RealtimePerformanceConfig.NCNN_THREADS
                 )
                 CreateResult(NcnnDetectorBridge(handle), null)
             } catch (e: Throwable) {
