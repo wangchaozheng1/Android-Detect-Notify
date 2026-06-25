@@ -217,5 +217,15 @@
   (no extra preview rotation) and `Rot` (apply sensor/display rotation). Logs
   should include screen size, preview size, inference size, latest camera frame
   size, and orientation mode.
+- Emulator startup safety: emulator builds/devices should not auto-start the
+  camera when the Activity is restored after a virtual-device reboot. The app
+  shows a `Cam` button; emulator users tap `Start` to open camera and `Stop` to
+  release camera/session/reader/thread. Physical phones still auto-start camera
+  by default.
+- If the emulator appears frozen, gather `adb shell top` and logcat first. A
+  known failure signature is camera server `Can't dequeue next output buffer:
+  Connection timed out`, app process in `D` state, high `kswapd0`, and full
+  swap. Treat that as emulator memory/camera-buffer pressure, not a normal
+  Kotlin UI-thread spin.
 - The current preprocessing path still goes through bitmap/JPEG conversion; the
   next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.

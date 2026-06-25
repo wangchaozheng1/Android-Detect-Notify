@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private lateinit var hudTextView: TextView
     private lateinit var settingsButton: Button
     private lateinit var orientationButton: Button
+    private lateinit var cameraButton: Button
     private lateinit var classes: List<String>
     private lateinit var objectDetector: ObjectDetector
     private lateinit var modelBytes: ByteArray
@@ -101,6 +102,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private var inferenceSize: Size? = null
     private var lastCameraFrameSize: Size? = null
     private var previewOrientationMode = PreviewOrientationMode.ORIGINAL
+    private lateinit var cameraStartupPolicy: CameraStartupPolicy
+    private var cameraEnabled = true
     private var sessionActive = false
     private var lastFrameMs: Long? = null
 
@@ -125,6 +128,9 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         hudTextView = findViewById(R.id.hud_text_view)
         settingsButton = findViewById(R.id.settings_button)
         orientationButton = findViewById(R.id.orientation_button)
+        cameraButton = findViewById(R.id.camera_button)
+        cameraStartupPolicy = CameraStartupPolicy.fromCurrentDevice()
+        cameraEnabled = cameraStartupPolicy.autoStartCamera
 
         objectDetector = ObjectDetector()
         val loadedModel = readModel()
@@ -143,28 +149,27 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         previewTextureView.surfaceTextureListener = this
         settingsButton.setOnClickListener { showDetailsDialog() }
         orientationButton.setOnClickListener { togglePreviewOrientation() }
+        cameraButton.setOnClickListener { toggleCamera() }
         updateOrientationButton()
+        updateCameraButton()
 
         previewWindowStartMs = SystemClock.elapsedRealtime()
         inferenceWindowStartMs = previewWindowStartMs
         appendLog("Detector backend: $activeDetectorBackend")
+        appendLog("Camera startup: ${cameraStartupPolicy.reason}")
         updateHud()
 
-        if (!hasCameraPermission()) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.CAMERA),
-                REQUEST_CAMERA_PERMISSION
-            )
-        } else if (previewTextureView.isAvailable) {
-            startCamera()
+        if (cameraEnabled) {
+            ensureCameraPermissionOrStart()
+        } else {
+            appendLog("Camera is paused; tap Cam to start")
         }
     }
 
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
-        if (isDetectorReady() && hasCameraPermission() && previewTextureView.isAvailable && cameraDevice == null) {
+        if (cameraEnabled && isDetectorReady() && hasCameraPermission() && previewTextureView.isAvailable && cameraDevice == null) {
             startCamera()
         }
     }
@@ -202,7 +207,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         if (requestCode == REQUEST_CAMERA_PERMISSION) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 appendLog("Camera permission granted")
-                if (previewTextureView.isAvailable) {
+                if (cameraEnabled && previewTextureView.isAvailable) {
                     startCamera()
                 }
             } else {
@@ -213,7 +218,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        if (hasCameraPermission() && isDetectorReady()) {
+        if (cameraEnabled && hasCameraPermission() && isDetectorReady()) {
             startCamera()
         }
     }
@@ -312,6 +317,21 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun ensureCameraPermissionOrStart() {
+        if (!cameraEnabled) {
+            return
+        }
+        if (!hasCameraPermission()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CAMERA),
+                REQUEST_CAMERA_PERMISSION
+            )
+        } else if (previewTextureView.isAvailable) {
+            startCamera()
+        }
+    }
+
     private fun enterImmersiveMode() {
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -325,7 +345,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
     @SuppressLint("MissingPermission")
     private fun startCamera() {
-        if (cameraDevice != null || !previewTextureView.isAvailable || !hasCameraPermission()) {
+        if (!cameraEnabled || cameraDevice != null || !previewTextureView.isAvailable || !hasCameraPermission()) {
             return
         }
 
@@ -725,9 +745,32 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         )
     }
 
+    private fun toggleCamera() {
+        cameraEnabled = !cameraEnabled
+        updateCameraButton()
+        if (cameraEnabled) {
+            appendLog("Camera start requested by user")
+            ensureCameraPermissionOrStart()
+        } else {
+            appendLog("Camera stopped by user")
+            stopCamera()
+            stopCameraThread()
+        }
+    }
+
     private fun updateOrientationButton() {
         if (::orientationButton.isInitialized) {
             orientationButton.text = previewOrientationMode.buttonText
+        }
+    }
+
+    private fun updateCameraButton() {
+        if (::cameraButton.isInitialized) {
+            cameraButton.text = if (cameraEnabled) {
+                getString(R.string.camera_stop)
+            } else {
+                getString(R.string.camera_start)
+            }
         }
     }
 
@@ -1016,6 +1059,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLine("Mode: Tensor YOLO + app-side NMS")
             appendLine("Confidence threshold: $CONFIDENCE_THRESHOLD")
             appendLine("NMS IoU threshold: $NMS_IOU_THRESHOLD")
+            appendLine("Camera enabled: $cameraEnabled")
+            appendLine("Camera startup: ${cameraStartupPolicy.reason}")
             appendLine("Preview orientation: ${previewOrientationMode.logText}")
             appendLine("Screen: ${screenSizeText()}")
             appendLine("Camera frame: ${cameraFrameSizeText()}")

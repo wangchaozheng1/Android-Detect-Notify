@@ -194,6 +194,47 @@ Runtime logs now include:
 Frame preprocessing still rotates the ImageReader frame for model input; the
 toggle only changes preview display transform.
 
+## Iteration 8 Emulator Startup Safety
+
+Observed emulator failure after a virtual-device reboot:
+
+- Android restored directly into the app Activity.
+- The UI appeared frozen, Home did not respond, but device rotation still
+  reached the emulator.
+- `adb devices` still worked and the app process was alive.
+- `adb shell top` showed the app process in `D` state, `kswapd0` at about
+  `85%` CPU, memory nearly full, and swap fully used.
+- Logcat repeatedly showed camera server errors:
+  `Camera3-OutputStream: Can't dequeue next output buffer: Connection timed out`
+  and a camera binder callback taking about `138107ms`.
+
+Root-cause interpretation:
+
+- This was not a normal Kotlin UI-thread loop or immediate app crash.
+- The emulator was restored directly into the app's auto camera startup path,
+  opening preview and inference streams before the virtual device had enough
+  headroom.
+- The emulator then entered memory/camera-buffer pressure, which also delayed
+  system Home/input handling.
+
+Fix:
+
+- `CameraStartupPolicy` detects emulator-like devices from Build fields.
+- Physical phones keep `autoStartCamera=true`.
+- Emulators default to `autoStartCamera=false`.
+- The on-screen `Cam` button manually starts or stops camera capture. Stopping
+  releases capture session, camera device, ImageReader, and camera thread.
+- Startup/details logs include the camera startup policy and whether camera is
+  currently enabled.
+
+Validation target:
+
+- On emulator cold start or Activity restore, app should remain responsive with
+  camera stopped until the user taps `Start`.
+- Pressing Home before tapping `Start` should work.
+- After tapping `Start`, logs should show selected screen, preview, inference,
+  camera frame size, and orientation mode.
+
 ## 2026-06-24 Emulator Smoke Evidence
 
 - Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.
