@@ -63,11 +63,9 @@ internal object CameraStreamConfig {
     fun previewDisplaySizeForTransform(
         previewWidth: Int,
         previewHeight: Int,
-        sensorToDisplayRotation: Int,
-        orientationMode: PreviewOrientationMode
+        sensorToDisplayRotation: Int
     ): PreviewViewport {
-        val shouldSwap = orientationMode == PreviewOrientationMode.ROTATED &&
-            sensorToDisplayRotation % 180 != 0
+        val shouldSwap = sensorToDisplayRotation % 180 != 0
         return PreviewViewport(
             width = if (shouldSwap) previewHeight.coerceAtLeast(1) else previewWidth.coerceAtLeast(1),
             height = if (shouldSwap) previewWidth.coerceAtLeast(1) else previewHeight.coerceAtLeast(1),

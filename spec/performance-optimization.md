@@ -175,19 +175,37 @@ User clarified that emulator/PC cameras may provide wide landscape frames while
 phone cameras may behave like tall portrait frames in the portrait app. The app
 now exposes a small on-screen direction button:
 
-- `Orig`: display the preview buffer orientation as delivered by the preview
-  surface, with center-crop scale only.
-- `Rot`: additionally apply the sensor/display rotation to preview display.
+- `Orig`: use the sensor/display rotation to choose the upright display aspect,
+  but do not rotate preview pixels.
+- `Rot`: use the same upright display aspect and additionally apply the
+  sensor/display rotation to preview pixels.
 
 Default remains `Orig` because the user's phone preview was rotated incorrectly
 when manual preview rotation was forced. The toggle is for device-specific
 camera behavior, especially emulator or external webcam validation.
+
+Phone evidence after adding the toggle showed:
+
+- `Orig`: direction was correct, but the image still looked stretched because
+  preview display scaling used the raw landscape `1920x1080` buffer aspect.
+- `Rot`: object size looked correct because display scaling used the upright
+  `1080x1920` aspect, but the image was rotated sideways because preview pixels
+  were also rotated.
+
+Fix:
+
+- `previewDisplaySizeForTransform()` now swaps preview display dimensions for
+  90/270 degree sensor/display rotation regardless of button mode.
+- `previewRotationDegrees()` remains controlled by the button. For `Orig`, it
+  stays `0`; for `Rot`, it applies the sensor/display rotation.
 
 Runtime logs now include:
 
 - screen size: `screen=<width>x<height>`
 - selected preview buffer size: `preview=<width>x<height>`
 - selected inference buffer size: `inference=<width>x<height>`
+- preview display size: `previewDisplay=<width>x<height>`
+- preview rotation: `previewRotation=<degrees>`
 - latest camera frame size: `cameraFrame=<width>x<height>`
 - preview orientation mode: `orientation=original|rotated`
 

@@ -72,16 +72,16 @@ class CameraStreamConfigTest {
     }
 
     @Test
-    fun previewDisplayTransformDoesNotApplySensorRotation() {
+    fun originalPreviewUsesUprightAspectWithoutRotatingPixels() {
         val displaySize = CameraStreamConfig.previewDisplaySizeForTransform(
             previewWidth = 1920,
             previewHeight = 1080,
-            sensorToDisplayRotation = 90,
-            orientationMode = PreviewOrientationMode.ORIGINAL
+            sensorToDisplayRotation = 90
         )
 
-        assertEquals(1920, displaySize.width)
-        assertEquals(1080, displaySize.height)
+        assertEquals(1080, displaySize.width)
+        assertEquals(1920, displaySize.height)
+        assertEquals(0, CameraStreamConfig.previewRotationDegrees(90, PreviewOrientationMode.ORIGINAL))
     }
 
     @Test
@@ -89,8 +89,7 @@ class CameraStreamConfigTest {
         val displaySize = CameraStreamConfig.previewDisplaySizeForTransform(
             previewWidth = 1920,
             previewHeight = 1080,
-            sensorToDisplayRotation = 90,
-            orientationMode = PreviewOrientationMode.ROTATED
+            sensorToDisplayRotation = 90
         )
 
         assertEquals(1080, displaySize.width)

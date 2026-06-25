@@ -214,9 +214,10 @@
   the current phone path; that caused a 90 degree rotated preview. Rotation is
   still applied to the inference `ImageReader` frame before model input.
 - The on-screen direction button toggles preview display between `Orig`
-  (no extra preview rotation) and `Rot` (apply sensor/display rotation). Logs
-  should include screen size, preview size, inference size, latest camera frame
-  size, and orientation mode.
+  (upright display aspect, no extra preview pixel rotation) and `Rot` (same
+  display aspect plus sensor/display preview pixel rotation). Logs should
+  include screen size, preview size, inference size, preview display size,
+  preview rotation, latest camera frame size, and orientation mode.
 - Emulator startup safety: emulator builds/devices should not auto-start the
   camera when the Activity is restored after a virtual-device reboot. The app
   shows a `Cam` button; emulator users tap `Start` to open camera and `Stop` to

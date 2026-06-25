@@ -384,7 +384,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             }
 
             appendLog(
-                "Opening camera $cameraId screen=${screenSizeText()} preview=${selectedPreviewSize.width}x${selectedPreviewSize.height} inference=${selectedInferenceSize.width}x${selectedInferenceSize.height} orientation=${previewOrientationMode.logText}"
+                "Opening camera $cameraId screen=${screenSizeText()} preview=${selectedPreviewSize.width}x${selectedPreviewSize.height} inference=${selectedInferenceSize.width}x${selectedInferenceSize.height} previewDisplay=${previewDisplaySizeText(selectedPreviewSize)} sensorRotation=${getFrameRotationDegrees()} previewRotation=${previewRotationDegrees()} orientation=${previewOrientationMode.logText}"
             )
             manager.openCamera(cameraId, cameraStateCallback, cameraHandler)
         } catch (e: Exception) {
@@ -511,14 +511,14 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             return
         }
 
+        val frameRotationDegrees = getFrameRotationDegrees()
         val displaySize = CameraStreamConfig.previewDisplaySizeForTransform(
             previewWidth = size.width,
             previewHeight = size.height,
-            sensorToDisplayRotation = getFrameRotationDegrees(),
-            orientationMode = previewOrientationMode
+            sensorToDisplayRotation = frameRotationDegrees
         )
         val rotationDegrees = CameraStreamConfig.previewRotationDegrees(
-            sensorToDisplayRotation = getFrameRotationDegrees(),
+            sensorToDisplayRotation = frameRotationDegrees,
             orientationMode = previewOrientationMode
         )
         val viewRect = RectF(0f, 0f, viewWidth, viewHeight)
@@ -717,7 +717,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLog(
                 String.format(
                     Locale.US,
-                    "frame=%d objects=%d preprocess=%.0fms inference=%.0fms postprocess=%.0fms total=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d screen=%s cameraFrame=%s orientation=%s",
+                    "frame=%d objects=%d preprocess=%.0fms inference=%.0fms postprocess=%.0fms total=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d screen=%s cameraFrame=%s previewDisplay=%s previewRotation=%d orientation=%s",
                     frameId,
                     objectCount,
                     timing.preprocessMs,
@@ -730,6 +730,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
                     overlayUpdates.get(),
                     screenSizeText(),
                     cameraFrameSizeText(),
+                    previewDisplaySizeText(previewSize),
+                    previewRotationDegrees(),
                     previewOrientationMode.logText
                 )
             )
@@ -741,7 +743,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         updateOrientationButton()
         previewSize?.let { configurePreviewTransform(it) }
         appendLog(
-            "Preview orientation changed to ${previewOrientationMode.logText} screen=${screenSizeText()} preview=${previewSizeText()} inference=${inferenceSizeText()} cameraFrame=${cameraFrameSizeText()}"
+            "Preview orientation changed to ${previewOrientationMode.logText} screen=${screenSizeText()} preview=${previewSizeText()} inference=${inferenceSizeText()} cameraFrame=${cameraFrameSizeText()} previewDisplay=${previewDisplaySizeText(previewSize)} previewRotation=${previewRotationDegrees()}"
         )
     }
 
@@ -784,6 +786,24 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
     private fun inferenceSizeText(): String {
         return inferenceSize?.let { "${it.width}x${it.height}" } ?: "none"
+    }
+
+    private fun previewDisplaySizeText(size: Size?): String {
+        val displaySize = size?.let {
+            CameraStreamConfig.previewDisplaySizeForTransform(
+                previewWidth = it.width,
+                previewHeight = it.height,
+                sensorToDisplayRotation = getFrameRotationDegrees()
+            )
+        } ?: return "none"
+        return "${displaySize.width}x${displaySize.height}"
+    }
+
+    private fun previewRotationDegrees(): Int {
+        return CameraStreamConfig.previewRotationDegrees(
+            sensorToDisplayRotation = getFrameRotationDegrees(),
+            orientationMode = previewOrientationMode
+        )
     }
 
     private fun cameraFrameSizeText(): String {
@@ -1063,6 +1083,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLine("Camera startup: ${cameraStartupPolicy.reason}")
             appendLine("Preview orientation: ${previewOrientationMode.logText}")
             appendLine("Screen: ${screenSizeText()}")
+            appendLine("Preview display: ${previewDisplaySizeText(previewSize)}")
+            appendLine("Preview rotation: ${previewRotationDegrees()}")
             appendLine("Camera frame: ${cameraFrameSizeText()}")
             appendLine()
             appendLine("== Camera ==")
