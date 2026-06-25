@@ -60,6 +60,33 @@ internal object CameraStreamConfig {
         )
     }
 
+    fun previewDisplaySizeForTransform(
+        previewWidth: Int,
+        previewHeight: Int,
+        sensorToDisplayRotation: Int,
+        orientationMode: PreviewOrientationMode
+    ): PreviewViewport {
+        val shouldSwap = orientationMode == PreviewOrientationMode.ROTATED &&
+            sensorToDisplayRotation % 180 != 0
+        return PreviewViewport(
+            width = if (shouldSwap) previewHeight.coerceAtLeast(1) else previewWidth.coerceAtLeast(1),
+            height = if (shouldSwap) previewWidth.coerceAtLeast(1) else previewHeight.coerceAtLeast(1),
+            offsetX = 0,
+            offsetY = 0
+        )
+    }
+
+    fun previewRotationDegrees(
+        sensorToDisplayRotation: Int,
+        orientationMode: PreviewOrientationMode
+    ): Int {
+        return if (orientationMode == PreviewOrientationMode.ROTATED) {
+            sensorToDisplayRotation
+        } else {
+            0
+        }
+    }
+
     private fun aspectError(size: PreviewViewport, targetAspect: Float): Float {
         val aspect = size.width.coerceAtLeast(1) / size.height.coerceAtLeast(1).toFloat()
         return abs(aspect - targetAspect)

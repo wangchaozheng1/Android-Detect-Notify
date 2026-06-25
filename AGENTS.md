@@ -210,5 +210,12 @@
 - Preview display and overlay mapping should use aspect-preserving center-crop
   geometry, not independent X/Y stretch. Inference size selection should prefer
   matching preview aspect ratio over choosing a smaller mismatched 4:3 stream.
+- Do not apply sensor/display rotation to the `TextureView` preview transform on
+  the current phone path; that caused a 90 degree rotated preview. Rotation is
+  still applied to the inference `ImageReader` frame before model input.
+- The on-screen direction button toggles preview display between `Orig`
+  (no extra preview rotation) and `Rot` (apply sensor/display rotation). Logs
+  should include screen size, preview size, inference size, latest camera frame
+  size, and orientation mode.
 - The current preprocessing path still goes through bitmap/JPEG conversion; the
   next likely speedup is direct YUV to `640x640` RGB NCHW tensor conversion.

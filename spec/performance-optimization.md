@@ -158,6 +158,42 @@ Validation target:
   share center-crop geometry. If boxes are still loose after this, inspect YOLO
   raw output decode or class-specific box quality next.
 
+Follow-up from phone screenshot:
+
+- Applying `sensorToDisplayRotation` to the preview `TextureView` rotated the
+  visible preview by 90 degrees on the user's phone.
+- The preview display transform now keeps the preview buffer orientation as
+  delivered by the camera preview surface and only applies aspect-preserving
+  scale/crop.
+- Frame preprocessing still rotates the `ImageReader` frame to upright before
+  model input; do not confuse that inference-frame rotation with preview display
+  rotation.
+
+## Iteration 7 Manual Preview Direction Toggle
+
+User clarified that emulator/PC cameras may provide wide landscape frames while
+phone cameras may behave like tall portrait frames in the portrait app. The app
+now exposes a small on-screen direction button:
+
+- `Orig`: display the preview buffer orientation as delivered by the preview
+  surface, with center-crop scale only.
+- `Rot`: additionally apply the sensor/display rotation to preview display.
+
+Default remains `Orig` because the user's phone preview was rotated incorrectly
+when manual preview rotation was forced. The toggle is for device-specific
+camera behavior, especially emulator or external webcam validation.
+
+Runtime logs now include:
+
+- screen size: `screen=<width>x<height>`
+- selected preview buffer size: `preview=<width>x<height>`
+- selected inference buffer size: `inference=<width>x<height>`
+- latest camera frame size: `cameraFrame=<width>x<height>`
+- preview orientation mode: `orientation=original|rotated`
+
+Frame preprocessing still rotates the ImageReader frame for model input; the
+toggle only changes preview display transform.
+
 ## 2026-06-24 Emulator Smoke Evidence
 
 - Device: `sdk_gphone16k_x86_64`, ABI `x86_64`.

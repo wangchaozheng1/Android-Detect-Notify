@@ -48,4 +48,20 @@
         android:textColor="#FFFFFF"
         android:textSize="12sp"
         android:text="@string/settings" />
+
+    <Button
+        android:id="@+id/orientation_button"
+        android:layout_width="56dp"
+        android:layout_height="44dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="58dp"
+        android:layout_marginEnd="8dp"
+        android:backgroundTint="#90000000"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:padding="0dp"
+        android:text="@string/orientation"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp" />
 </FrameLayout>

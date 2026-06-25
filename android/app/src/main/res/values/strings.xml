@@ -8,6 +8,7 @@
     <string name="log_output">Logs</string>
     <string name="textview1">Input image:</string>
     <string name="settings">Info</string>
+    <string name="orientation">Dir</string>
     <string name="details_title">Runtime details</string>
     <string name="copy_logs">Copy logs</string>
     <string name="copy_classes">Copy classes</string>

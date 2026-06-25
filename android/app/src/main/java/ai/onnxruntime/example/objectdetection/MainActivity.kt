@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private lateinit var detectionOverlayView: DetectionOverlayView
     private lateinit var hudTextView: TextView
     private lateinit var settingsButton: Button
+    private lateinit var orientationButton: Button
     private lateinit var classes: List<String>
     private lateinit var objectDetector: ObjectDetector
     private lateinit var modelBytes: ByteArray
@@ -98,6 +99,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
     private var currentCameraId = "none"
     private var previewSize: Size? = null
     private var inferenceSize: Size? = null
+    private var lastCameraFrameSize: Size? = null
+    private var previewOrientationMode = PreviewOrientationMode.ORIGINAL
     private var sessionActive = false
     private var lastFrameMs: Long? = null
 
@@ -121,6 +124,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         detectionOverlayView = findViewById(R.id.detection_overlay_view)
         hudTextView = findViewById(R.id.hud_text_view)
         settingsButton = findViewById(R.id.settings_button)
+        orientationButton = findViewById(R.id.orientation_button)
 
         objectDetector = ObjectDetector()
         val loadedModel = readModel()
@@ -138,6 +142,8 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
         previewTextureView.surfaceTextureListener = this
         settingsButton.setOnClickListener { showDetailsDialog() }
+        orientationButton.setOnClickListener { togglePreviewOrientation() }
+        updateOrientationButton()
 
         previewWindowStartMs = SystemClock.elapsedRealtime()
         inferenceWindowStartMs = previewWindowStartMs
@@ -358,7 +364,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             }
 
             appendLog(
-                "Opening camera $cameraId preview=${selectedPreviewSize.width}x${selectedPreviewSize.height} inference=${selectedInferenceSize.width}x${selectedInferenceSize.height}"
+                "Opening camera $cameraId screen=${screenSizeText()} preview=${selectedPreviewSize.width}x${selectedPreviewSize.height} inference=${selectedInferenceSize.width}x${selectedInferenceSize.height} orientation=${previewOrientationMode.logText}"
             )
             manager.openCamera(cameraId, cameraStateCallback, cameraHandler)
         } catch (e: Exception) {
@@ -382,6 +388,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
 
         imageReader?.close()
         imageReader = null
+        lastCameraFrameSize = null
 
         isProcessingFrame.set(false)
         detectionOverlayView.clearDetections()
@@ -484,8 +491,16 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             return
         }
 
-        val rotationDegrees = getFrameRotationDegrees()
-        val displaySize = rotatedSize(size, rotationDegrees)
+        val displaySize = CameraStreamConfig.previewDisplaySizeForTransform(
+            previewWidth = size.width,
+            previewHeight = size.height,
+            sensorToDisplayRotation = getFrameRotationDegrees(),
+            orientationMode = previewOrientationMode
+        )
+        val rotationDegrees = CameraStreamConfig.previewRotationDegrees(
+            sensorToDisplayRotation = getFrameRotationDegrees(),
+            orientationMode = previewOrientationMode
+        )
         val viewRect = RectF(0f, 0f, viewWidth, viewHeight)
         val bufferRect = RectF(0f, 0f, displaySize.width.toFloat(), displaySize.height.toFloat())
         val centerX = viewRect.centerX()
@@ -594,6 +609,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
         val image = reader.acquireLatestImage() ?: return
         val nowMs = SystemClock.elapsedRealtime()
         lastFrameMs = nowMs
+        lastCameraFrameSize = Size(image.width, image.height)
         if (nowMs - lastAcceptedFrameMs < RealtimePerformanceConfig.MIN_INFERENCE_INTERVAL_MS) {
             droppedFrames.incrementAndGet()
             image.close()
@@ -681,7 +697,7 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLog(
                 String.format(
                     Locale.US,
-                    "frame=%d objects=%d preprocess=%.0fms inference=%.0fms postprocess=%.0fms total=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d",
+                    "frame=%d objects=%d preprocess=%.0fms inference=%.0fms postprocess=%.0fms total=%.0fms previewFps=%.1f inferenceFps=%.1f dropped=%d overlays=%d screen=%s cameraFrame=%s orientation=%s",
                     frameId,
                     objectCount,
                     timing.preprocessMs,
@@ -691,10 +707,44 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
                     currentPreviewFps,
                     currentInferenceFps,
                     droppedFrames.getAndSet(0),
-                    overlayUpdates.get()
+                    overlayUpdates.get(),
+                    screenSizeText(),
+                    cameraFrameSizeText(),
+                    previewOrientationMode.logText
                 )
             )
         }
+    }
+
+    private fun togglePreviewOrientation() {
+        previewOrientationMode = previewOrientationMode.next()
+        updateOrientationButton()
+        previewSize?.let { configurePreviewTransform(it) }
+        appendLog(
+            "Preview orientation changed to ${previewOrientationMode.logText} screen=${screenSizeText()} preview=${previewSizeText()} inference=${inferenceSizeText()} cameraFrame=${cameraFrameSizeText()}"
+        )
+    }
+
+    private fun updateOrientationButton() {
+        if (::orientationButton.isInitialized) {
+            orientationButton.text = previewOrientationMode.buttonText
+        }
+    }
+
+    private fun screenSizeText(): String {
+        return "${previewTextureView.width.coerceAtLeast(0)}x${previewTextureView.height.coerceAtLeast(0)}"
+    }
+
+    private fun previewSizeText(): String {
+        return previewSize?.let { "${it.width}x${it.height}" } ?: "none"
+    }
+
+    private fun inferenceSizeText(): String {
+        return inferenceSize?.let { "${it.width}x${it.height}" } ?: "none"
+    }
+
+    private fun cameraFrameSizeText(): String {
+        return lastCameraFrameSize?.let { "${it.width}x${it.height}" } ?: "none"
     }
 
     private fun updateHud() {
@@ -966,6 +1016,9 @@ class MainActivity : AppCompatActivity(), TextureView.SurfaceTextureListener {
             appendLine("Mode: Tensor YOLO + app-side NMS")
             appendLine("Confidence threshold: $CONFIDENCE_THRESHOLD")
             appendLine("NMS IoU threshold: $NMS_IOU_THRESHOLD")
+            appendLine("Preview orientation: ${previewOrientationMode.logText}")
+            appendLine("Screen: ${screenSizeText()}")
+            appendLine("Camera frame: ${cameraFrameSizeText()}")
             appendLine()
             appendLine("== Camera ==")
             appendLine(cameraText)
