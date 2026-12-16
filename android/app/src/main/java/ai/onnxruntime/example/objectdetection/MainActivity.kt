@@ -156,7 +156,7 @@ private fun AlertBanner() {
             Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("镜铃 · 监测提醒", color = mint, style = MaterialTheme.typography.labelLarge)
+                    Text("自选识别提醒 · 检测到目标", color = mint, style = MaterialTheme.typography.labelLarge)
                     Text(message, style = MaterialTheme.typography.titleMedium, maxLines = 3)
                 }
                 TextButton({ visible = false }) { Text("收起") }

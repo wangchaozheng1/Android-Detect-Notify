@@ -1,4 +1,4 @@
-# 镜铃 LensChime 1.1 验收规格
+# 自选识别提醒 Android Detect & Notify 1.2 验收规格
 
 当前实现以本文件和根 README 为准。其余规格保留早期 Camera2 原型设计及性能研究记录。
 
