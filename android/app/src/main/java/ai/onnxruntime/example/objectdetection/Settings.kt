@@ -33,7 +33,17 @@ private fun Section(name: String, content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    var o by remember(s.options) { mutableStateOf(s.options) }
+    var o by remember(s.options) { mutableStateOf(vm.draft ?: s.options) }
+    SideEffect { vm.draft = o.takeIf { it != s.options } }
+    var confirmExit by remember { mutableStateOf(false) }
+    fun exit() {
+        if (o == s.options) back() else confirmExit = true
+    }
+    androidx.activity.compose.BackHandler { exit() }
+    if (confirmExit) AlertDialog(onDismissRequest = { confirmExit = false },
+        title = { Text("放弃未保存的修改？") },
+        confirmButton = { TextButton({ o = s.options; vm.draft = null; confirmExit = false; back() }) { Text("放弃修改") } },
+        dismissButton = { TextButton({ confirmExit = false }) { Text("继续编辑") } })
     var smsReady by remember(s.options) { mutableStateOf(!s.options.sms) }
     var saving by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -60,9 +70,13 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
     }
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(back, Modifier.tag("cancel")) { Text("返回") }
+            TextButton({ exit() }, Modifier.tag("cancel")) { Text("返回") }
             Text("监测设置", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             TextButton(details, Modifier.tag("details")) { Text("运行记录") }
+        }
+        if (o != s.options) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("尚未保存", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+            TextButton({ o = s.options; query = ""; noticeError = "" }, Modifier.tag("undo")) { Text("撤销全部") }
         }
         if (noticeError.isNotBlank()) {
             TextButton({ context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -71,6 +85,9 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
         if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (s.issue.isNotBlank()) Text(s.issue, color = MaterialTheme.colorScheme.error, maxLines = 3)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Section("快速开始") {
+                QuickStart(o, s.loading) { o = it; query = ""; noticeError = "" }
+            }
             Section("相机与模式") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilterChip(!o.fishing, { o = o.copy(fishing = false) }, { Text("目标检测") }, Modifier.tag("detect"))
@@ -93,17 +110,18 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
             } else Section("检测模型") {
                 for (file in presets.keys + s.files) {
                     val title = presets[file] ?: file.substringAfter('-').substringAfter('-')
-                    Row(Modifier.fillMaxWidth().clickable { o = o.copy(file = file) }.padding(vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().clickable { if (file != o.file) { o = o.copy(file = file, armed = false, remote = false, sms = false, focus = false); query = "" } }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(file == o.file, null, Modifier.tag(file))
                         Text(title, Modifier.padding(start = 12.dp))
                     }
                 }
+                if (o.file != s.options.file) Text("请先保存并加载模型，再重新选择提醒目标。")
                 Text("三档共用 YOLOv8n 权重。输入越小，越容易漏掉远处目标。", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.tag("import"), enabled = !s.loading && o == s.options) {
                     Text("从文件导入 ONNX / ORT")
                 }
-                Text("先保存修改再导入。仅选可信的单文件 raw YOLO，静态 NCHW，≤64 MiB。切换后重新选择提醒类别。", style = MaterialTheme.typography.bodySmall)
+                Text("先保存修改再导入。仅选可信的单文件 raw YOLO，NCHW，动态边长默认 640，≤64 MiB。切换后重新选择提醒类别。", style = MaterialTheme.typography.bodySmall)
                 Text("本机模型转换", color = MaterialTheme.colorScheme.primary)
                 val ready = !s.loading && o == s.options
                 val canConvert = ready && o.file.endsWith(".onnx", true)
@@ -114,22 +132,40 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                 Text("对当前已保存的模型进行图优化。转换成功后在列表中选择并保存，原文件保留。", style = MaterialTheme.typography.bodySmall)
                 if (s.conversion.isNotEmpty()) Text(s.conversion, Modifier.tag("conversion_result"))
                 TextButton({ export.launch(o.file) }, Modifier.tag("export"), enabled = ready) { Text("导出当前模型到文件") }
-                Text("置信度 ${o.threshold}%")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("置信度 ${o.threshold}%", Modifier.weight(1f))
+                    TextButton({ o = o.copy(threshold = 40, threads = 3) }, Modifier.tag("reset_detect")) { Text("恢复检测参数") }
+                }
                 Slider(o.threshold.toFloat(), { o = o.copy(threshold = it.toInt()) }, Modifier.tag("threshold"), valueRange = 10f..95f, steps = 16)
                 Text("CPU 线程 · ${o.cpuThreads}")
                 if (!o.eco) Slider(o.threads.toFloat(), { o = o.copy(threads = it.toInt()) }, Modifier.tag("threads"), valueRange = 1f..6f, steps = 4)
             }
             Section("提醒") {
-                Toggle("启用监测提醒", o.armed, "armed") { o = o.copy(armed = it) }
+                if (o.file == s.options.file || o.file in presets || o.fishing)
+                    Toggle("启用监测提醒", o.armed, "armed") { o = o.copy(armed = it) }
+                else Text("保存加载新模型后可设置提醒")
                 if (o.armed) {
                     if (!o.fishing) {
-                        Text("指定目标 · ${o.target}")
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().tag("search"), singleLine = true, label = { Text("搜索模型类别") })
+                        val labels = if (o.file in presets && s.options.file !in presets) {
+                            remember { context.resources.openRawResource(R.raw.classes).bufferedReader().use { it.readLines().filter(String::isNotBlank) } }
+                        } else s.labels
+                        val results = remember(labels, query) { searchLabels(labels, query) }
+                        Text("指定目标 · ${o.target}  ·  ${results.size}/${labels.size}")
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().tag("search"), singleLine = true, label = { Text("搜英文或常用中文，如 猫") },
+                            trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }, Modifier.tag("clear_search")) { Text("清除") } })
+                        if (results.isEmpty()) Text("没有匹配项，请清除搜索或检查模型类别")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            s.labels.filter { it.contains(query, true) }.forEach { item ->
-                                FilterChip(item == o.target, { o = o.copy(target = item) }, { Text(item) })
+                            results.forEach { item ->
+                                FilterChip(item == o.target, { o = o.copy(target = item) }, { Text(item) }, Modifier.tag("label_$item"))
                             }
                         }
+                        Toggle("只画出选中区域的目标", o.focus, "focus") { o = o.copy(focus = it) }
+                        Text("中央监测范围 · 宽高各 ${o.zone}%（以目标中心为准）")
+                        Slider(o.zone.toFloat(), { o = o.copy(zone = it.toInt()) }, Modifier.tag("zone"), valueRange = 30f..100f, steps = 6)
+                        Text("同时至少 ${o.minimum} 个 · 连续 ${o.confirm} 帧")
+                        Slider(o.minimum.toFloat(), { o = o.copy(minimum = it.toInt()) }, Modifier.tag("minimum"), valueRange = 1f..10f, steps = 8)
+                        Slider(o.confirm.toFloat(), { o = o.copy(confirm = it.toInt()) }, Modifier.tag("confirm_frames"), valueRange = 1f..10f, steps = 8)
+                        TextButton({ o = o.copy(zone = 100, minimum = 1, confirm = 3, focus = false) }, Modifier.tag("reset_rules")) { Text("恢复全画面 · 单目标 · 三帧") }
                     }
                     Toggle("振动", o.vibrate, "vibrate") { o = o.copy(vibrate = it) }
                     Toggle("通知栏横幅", o.popup, "popup") { o = o.copy(popup = it) }
@@ -152,13 +188,21 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                         Text("只发文字。另一台手机需加入该群并开启通知。机器人关键词可设为 ONNX 视觉。")
                     }
                     if (o.background) Text("后台持续命中时，横幅和飞书按间隔重复提醒。短信在目标持续出现时只发一次。", style = MaterialTheme.typography.bodySmall)
+                    TextButton({ o = o.copy(remote = false, sms = false, popup = true) }, Modifier.tag("local_only")) { Text("仅本机提醒") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (sec in listOf(15, 30, 60, 120)) FilterChip(o.cooldown == sec,
+                            { o = o.copy(cooldown = sec) }, { Text("${sec}s") }, Modifier.tag("interval_$sec"))
+                    }
                     Text("再次提醒间隔 · ${o.cooldown} 秒")
                     Slider(o.cooldown.toFloat(), { o = o.copy(cooldown = it.toInt()) }, Modifier.tag("cooldown"), valueRange = 5f..120f, steps = 22)
                 }
             }
             Spacer(Modifier.height(4.dp))
         }
+        val problem = o.problem(smsReady)
+        if (problem != null) Text(problem, Modifier.tag("save_reason"), color = MaterialTheme.colorScheme.error)
         Button({
+            if (o == s.options && s.issue.isEmpty()) { back(); return@Button }
             val alerts = o.armed && o.popup
             if ((o.background || alerts) && android.os.Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -171,8 +215,8 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                 vm.applyOptions(o)
             }
         }, Modifier.fillMaxWidth().padding(vertical = 10.dp).tag("save"),
-            enabled = !s.loading && (!o.armed || ((o.vibrate || o.popup || o.remote || o.sms) && (!o.sms || smsReady) && (!o.remote || validHook(o.hook))))) {
-            Text("保存并返回监测")
+            enabled = !s.loading && problem == null) {
+            Text(if (s.loading) "处理中…" else if (o == s.options) "返回监测" else "保存并返回监测")
         }
     }
 }

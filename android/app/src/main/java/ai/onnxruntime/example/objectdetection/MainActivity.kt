@@ -204,13 +204,17 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
                 Text(if (o.eco) "低功耗 · %.1f ms".format(state.timing.totalMs) else "总计 %.1f ms · 估计跳帧 %d".format(state.timing.totalMs, state.dropped),
                     Modifier.tag("latency"), style = MaterialTheme.typography.bodySmall)
             }
-            FilledTonalButton(details, Modifier.tag("settings")) { Text("设置") }
+            Column(horizontalAlignment = Alignment.End) {
+                FilledTonalButton(details, Modifier.tag("settings")) { Text("设置") }
+                if (o.armed && !state.loading) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text("停提醒") }
+                if (o.fishing && state.mark != null) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text("重选漂") }
+            }
         }
         val hint = when {
             state.status.isNotBlank() -> state.status
             allowed && o.fishing -> state.drift?.text ?: "固定手机，点选浮漂尖端"
-            allowed && o.background -> "后台监测已开启 · ${if (o.eco) "低功耗" else "性能"}"
-            allowed && o.armed -> "提醒中 · ${o.target}  ${state.delivery}"
+            allowed && o.armed -> "${if (o.background) "后台已启用" else "提醒中"} · ${o.target} ${state.matches}/${o.minimum}  ${state.delivery}"
+            allowed && o.background -> "后台监测已开启 · 提醒已停"
             else -> ""
         }
         if (hint.isNotBlank()) {
@@ -226,7 +230,16 @@ private fun Overlay(state: CameraState, hudHeight: Int) {
     Canvas(Modifier.fillMaxSize().tag("detections")) {
         paint.textSize = 13.dp.toPx()
         val pad = 5.dp.toPx()
+        val o = state.options
+        if (!o.fishing && o.armed && o.zone < 100) {
+            val edge = (100 - o.zone) / 200f
+            drawRect(mint.copy(alpha = .75f), Offset(size.width*edge, size.height*edge),
+                androidx.compose.ui.geometry.Size(size.width*(1-2*edge), size.height*(1-2*edge)),
+                style = Stroke(1.5.dp.toPx()))
+        }
         state.boxes.forEach { box ->
+            val chosen = o.armed && o.matches(box, state.labels, size.width.toInt(), size.height.toInt())
+            if (o.focus && o.armed && !chosen) return@forEach
             val label = "${state.labels.getOrNull(box.classIndex)}  ${(100 * box.score).toInt()}%"
             val width = paint.measureText(label) + 2 * pad
             val height = paint.textSize + 2 * pad
@@ -234,7 +247,7 @@ private fun Overlay(state: CameraState, hudHeight: Int) {
             val y = (box.top - height).coerceAtLeast(hudHeight.toFloat())
                 .coerceAtMost((size.height - height).coerceAtLeast(0f))
             drawContext.canvas.nativeCanvas.apply {
-                paint.color = 0xFF69F5C2.toInt()
+                paint.color = if (chosen) 0xFFFFD166.toInt() else 0xFF69F5C2.toInt()
                 paint.style = android.graphics.Paint.Style.STROKE
                 paint.strokeWidth = 2.dp.toPx()
                 drawRect(box.left, box.top, box.right, box.bottom, paint)
@@ -257,12 +270,21 @@ private fun Details(vm: DetectorViewModel, back: () -> Unit) {
             Text("模型与运行记录", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             TextButton(back, Modifier.tag("back")) { Text("返回") }
         }
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton({ clipboard.setText(AnnotatedString(state.model)) }, Modifier.tag("copy_model")) { Text("复制模型信息") }
             TextButton({ clipboard.setText(AnnotatedString(classes)) }, Modifier.tag("copy_classes")) { Text("复制类别") }
             TextButton({ clipboard.setText(AnnotatedString(state.logs)) }, Modifier.tag("copy_logs")) { Text("复制日志") }
             TextButton(vm::clearLogs, Modifier.tag("clear_logs")) { Text("清空日志") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.events.isNotEmpty()) {
+                Text("本次提醒 · 最近 ${state.events.size} 次", color = mint)
+                Row {
+                    TextButton({ clipboard.setText(AnnotatedString(state.events.joinToString("\n"))) }, Modifier.tag("copy_events")) { Text("复制提醒") }
+                    TextButton(vm::clearEvents, Modifier.tag("clear_events")) { Text("清空提醒") }
+                }
+                Text(state.events.take(8).joinToString("\n"), Modifier.tag("events"))
+            }
             val timing = state.timing
             val metrics = "预处理 %.1f ms · 推理 %.1f ms\n后处理 %.1f ms · 合计 %.1f ms".format(
                 timing.preprocessMs, timing.inferenceMs, timing.postprocessMs, timing.totalMs)

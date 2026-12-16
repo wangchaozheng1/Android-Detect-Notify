@@ -26,6 +26,10 @@ internal class Preferences(private val app: Application) {
         cooldown = prefs.getInt("cooldown", 30),
         eco = prefs.getBoolean("eco", false),
         background = prefs.getBoolean("background", false),
+        minimum = prefs.getInt("minimum", 1).coerceIn(1, 10),
+        confirm = prefs.getInt("confirm", 3).coerceIn(1, 10),
+        zone = prefs.getInt("zone", 100).coerceIn(30, 100),
+        focus = prefs.getBoolean("focus", false),
         threads = prefs.getInt("threads", 3)
     )
     fun save(o: Options) {
@@ -36,6 +40,8 @@ internal class Preferences(private val app: Application) {
             .putBoolean("armed", o.armed).putBoolean("vibrate", o.vibrate)
             .putBoolean("popup", o.popup).putBoolean("remote", o.remote)
             .putString("hook", o.hook).putInt("cooldown", o.cooldown)
+            .putInt("minimum", o.minimum).putInt("confirm", o.confirm)
+            .putInt("zone", o.zone).putBoolean("focus", o.focus)
             .putInt("threads", o.threads).apply()
     }
 

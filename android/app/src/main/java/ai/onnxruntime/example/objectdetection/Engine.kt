@@ -28,19 +28,26 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 val input = session.inputInfo.values.single().info as TensorInfo
                 val output = session.outputInfo.values.single().info as TensorInfo
                 val dims = input.shape
-                require(input.type == OnnxJavaType.FLOAT && dims.size == 4 && dims[0] == 1L &&
-                    dims[1] == 3L && dims[2] in 32L..1280L && dims[3] in 32L..1280L) { "需要静态 Float32 RGB NCHW 输入" }
+                require(input.type == OnnxJavaType.FLOAT && dims.size == 4 && dims[0] in listOf(1L, -1L) &&
+                    dims[1] == 3L && dims.drop(2).all { it == -1L || it in 32L..1280L }) { "需要 Float32 RGB NCHW 输入" }
                 val names = ModelClassMetadataParser.fromMetadata(session.metadata.customMetadata)
                 val labels = names.ifEmpty {
                     app.resources.openRawResource(R.raw.classes).bufferedReader().useLines { rows -> rows.filter(String::isNotBlank).toList() }
                 }
-                val shape = output.shape
+                val w = if (dims[3] < 0) 640 else dims[3].toInt()
+                val h = if (dims[2] < 0) 640 else dims[2].toInt()
+                require(output.type == OnnxJavaType.FLOAT && output.shape.size == 3) { "仅支持单输出 raw YOLO 目标检测" }
+                val shape = if (dims.any { it < 0 } || output.shape.any { it < 0 }) {
+                    val name = session.inputNames.single()
+                    OnnxTensor.createTensor(env, java.nio.FloatBuffer.allocate(3*w*h),
+                        longArrayOf(1, 3, h.toLong(), w.toLong())).use { tensor ->
+                        session.run(mapOf(name to tensor)).use { (it[0] as OnnxTensor).info.shape }
+                    }
+                } else output.shape
                 require(output.type == OnnxJavaType.FLOAT && shape.size == 3 && shape[0] == 1L &&
                     shape.drop(1).all { it in 1L..100000L } && shape.drop(1).any { it.toInt() in labels.size+4..labels.size+5 }) {
                     "需要 raw YOLO 输出和匹配的 names 标签，缺省按 COCO 80 类解析"
                 }
-                val w = dims[3].toInt()
-                val h = dims[2].toInt()
                 val builtIn = o.file in presets
                 val details = ModelDetails.formatModel(ModelRuntimeDetails(
                     o.file, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },

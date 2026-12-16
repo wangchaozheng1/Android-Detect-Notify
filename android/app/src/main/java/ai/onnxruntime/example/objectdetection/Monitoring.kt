@@ -8,6 +8,7 @@ internal data class Options(
     val armed: Boolean = false, val vibrate: Boolean = true, val popup: Boolean = true,
     val remote: Boolean = false, val hook: String = "", val cooldown: Int = 30,
     val sms: Boolean = false, val simId: Int = -1, val recipient: String = "",
+    val minimum: Int = 1, val confirm: Int = 3, val zone: Int = 100, val focus: Boolean = false,
     val threads: Int = 3, val eco: Boolean = false, val background: Boolean = false
 ) {
     val cpuThreads get() = if (eco) 1 else threads
@@ -22,14 +23,14 @@ internal class AlertGate {
     private var hits = 0
     private var last = -1L
     private var latched = false
-    fun check(hit: Boolean, now: Long, seconds: Int, repeatWhilePresent: Boolean = false): Boolean {
+    fun check(hit: Boolean, now: Long, seconds: Int, repeatWhilePresent: Boolean = false, required: Int = 3): Boolean {
         if (!hit) {
             hits = 0
             latched = false
             return false
         }
-        hits = (hits + 1).coerceAtMost(3)
-        if (hits < 3 || (latched && !repeatWhilePresent)) return false
+        hits = (hits + 1).coerceAtMost(required)
+        if (hits < required || (latched && !repeatWhilePresent)) return false
         if (last >= 0 && now - last < seconds * 1000L) return false
         last = now
         latched = true
@@ -45,10 +46,11 @@ internal class AlertPolicy {
 
     fun decide(o: Options, hit: Boolean, now: Long, inBackground: Boolean): AlertDecision {
         val active = o.armed && hit
+        val frames = if (o.fishing) 3 else o.confirm
         val standard = standardGate.check(active, now, o.cooldown,
-            repeatWhilePresent = o.background && inBackground && (o.popup || o.remote))
+            repeatWhilePresent = o.background && inBackground && (o.popup || o.remote), required = frames)
         // Keep the charged SMS route edge-triggered, independently of periodic reminders.
-        val sms = smsGate.check(active && o.sms, now, o.cooldown)
+        val sms = smsGate.check(active && o.sms, now, o.cooldown, required = frames)
         return AlertDecision(standard, sms)
     }
 }

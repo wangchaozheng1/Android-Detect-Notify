@@ -20,6 +20,7 @@ internal data class CameraState(
     val options: Options = Options(), val files: List<String> = emptyList(),
     val status: String = "正在加载模型…", val loading: Boolean = true, val issue: String = "",
     val model: String = "", val labels: List<String> = emptyList(),
+    val matches: Int = 0, val events: List<String> = emptyList(),
     val boxes: List<OverlayDetection> = emptyList(), val timing: FrameTiming = FrameTiming(0.0),
     val fps: Double = 0.0, val previewFps: Double = 0.0, val dropped: Int = 0,
     val stream: String = "", val logs: String = "", val mark: PointRatio? = null,
@@ -35,13 +36,14 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     private val detector = ObjectDetector()
     private val lock = Mutex()
     private var engine: Engine? = null
+    @Volatile var draft: Options? = null
     private lateinit var env: OrtEnvironment
     private var buffer: FrameBuffer? = null
     private var tracker = FloatTracker()
     @Volatile var inBackground = false
     val options = state.map { it.options }.distinctUntilChanged()
     private var alerts = AlertPolicy()
-    private var alertTarget: Pair<Boolean, String>? = null
+    private var alertTarget: Options? = null
     private var epoch = -1
     private var frames = 0
     private var start = 0L
@@ -58,7 +60,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     }
 
     fun applyOptions(settings: Options, uri: Uri? = null) {
-        mutable.update { it.copy(loading = true, issue = "", boxes = emptyList(), mark = null, drift = null) }
+        mutable.update { it.copy(loading = true, issue = "", boxes = emptyList(), matches = 0, mark = null, drift = null) }
         generation.incrementAndGet()
         viewModelScope.launch(Dispatchers.IO) {
             lock.withLock {
@@ -91,6 +93,14 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         o = o.copy(file = file.name)
                     }
                     val old = state.value.options
+                    if (imported != null) {
+                        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(imported.readBytes())
+                            .joinToString("") { "%02x".format(it) }
+                        val known = catalog.firstOrNull { it.sha == digest }
+                        val expected = catalog.firstOrNull { imported!!.name.endsWith("-" + it.file, ignoreCase = true) }
+                        require(expected == null || known == expected) { "专区模型校验失败，请重新下载" }
+                        if (known != null) log("校验通过 · ${known.name} · ${known.source}")
+                    }
                     val changed = engine == null || o.file != old.file || o.cpuThreads != old.cpuThreads
                     val active = if (changed) Engine.load(app, env, o) else requireNotNull(engine)
                     if (changed) {
@@ -100,8 +110,9 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         prior?.close()
                         log(active.details)
                     }
-                    if (uri != null) o = o.copy(armed = false)
+                    if (uri != null) o = o.copy(armed = false, sms = false, remote = false, fishing = false, focus = false, minimum = 1, zone = 100, confirm = 3)
                     if (o.target !in active.labels) o = o.copy(target = active.labels.first(), armed = false)
+                    draft = null
                     prefs.save(o)
                     val files = app.filesDir.list().orEmpty().filter { it.startsWith("user-") }.sortedDescending()
                     mutable.update { it.copy(options = o, labels = active.labels, model = active.details,
@@ -121,6 +132,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
         logs.add(message)
         mutable.update { it.copy(logs = logs.copyText()) }
     }
+    fun clearEvents() { mutable.update { it.copy(events = emptyList()) } }
     fun clearLogs() { logs.clear(); mutable.update { it.copy(logs = "") } }
     fun error(stage: String, e: Exception) {
         val message = "$stage · ${e.message ?: e.javaClass.simpleName}"
@@ -129,7 +141,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     }
     fun stopPreview() {
         generation.incrementAndGet()
-        mutable.update { it.copy(boxes = emptyList(), fps = 0.0, previewFps = 0.0, mark = null, drift = null) }
+        mutable.update { it.copy(boxes = emptyList(), matches = 0, fps = 0.0, previewFps = 0.0, mark = null, drift = null) }
     }
     fun select(p: PointRatio?) {
         mutable.update { it.copy(mark = p, drift = null) }
@@ -137,6 +149,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     }
     fun previewRate(rate: Double) = mutable.update { it.copy(previewFps = rate) }
     fun stopBackground() {
+        draft = draft?.copy(background = false)
         val options = state.value.options.copy(background = false)
         prefs.save(options)
         mutable.update { it.copy(options = options) }
@@ -173,6 +186,8 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
 
     private fun notify(o: Options, text: String, decision: AlertDecision) {
         log("$text · ${if (inBackground) "后台" else "前台"}")
+        val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(java.util.Date())
+        mutable.update { it.copy(events = (listOf("$time  $text") + it.events).take(50)) }
         if (decision.sms) viewModelScope.launch(Dispatchers.IO) { SmsAlerts.send(app, o, text) }
         if (!decision.standard) return
         if (o.popup) {
@@ -204,7 +219,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         epoch = token
                         frames = 0; start = t; previous = 0; skipped = 0
                         tracker = FloatTracker()
-                        val target = o.fishing to o.target
+                        val target = o.copy(background = false, eco = false, threads = 1, focus = false)
                         if (target != alertTarget) {
                             alerts = AlertPolicy()
                             alertTarget = target
@@ -253,12 +268,13 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                             now-start, boxes.size, skipped, timing.preprocessMs, inference, timing.postprocessMs, timing.totalMs))
                         frames = 0; start = now
                     }
-                    val hit = if (o.fishing) drift?.bite == true else boxes.any { active.labels[it.classIndex] == o.target }
+                    val matches = boxes.count { o.matches(it, active.labels, w, h) }
+                    val hit = if (o.fishing) drift?.bite == true else matches >= o.minimum
                     val decision = alerts.decide(o, hit, SystemClock.elapsedRealtime(), inBackground)
                     if (decision.standard || decision.sms)
-                        notify(o, drift?.text ?: "检测到 ${o.target}", decision)
+                        notify(o, drift?.text ?: "检测到 ${o.target} × $matches", decision)
                     mutable.update { if (generation.get() != token) it else it.copy(status = "", drift = drift,
-                        boxes = boxes, fps = fps, dropped = skipped, timing = timing,
+                        matches = matches, boxes = boxes, fps = fps, dropped = skipped, timing = timing,
                         stream = "分析 ${image.width}×${image.height} · 视口 $w×$h") }
                 }
             } catch (e: Exception) {
