@@ -54,7 +54,7 @@ internal object Notices {
 
     fun ongoing(c: Context): Notification {
         val stop = Intent(c, MonitorService::class.java).setAction(STOP)
-        return base(c, SERVICE).setContentTitle("ONNX 视觉 · 正在后台持续监测")
+        return base(c, SERVICE).setContentTitle("镜铃 · 正在后台持续监测")
             .setContentText("相机使用中，点此查看画面").setOngoing(true).setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(android.R.drawable.ic_media_pause, "停止后台监测",
@@ -66,7 +66,7 @@ internal object Notices {
     @Synchronized
     fun alert(c: Context, message: String): Boolean {
         if (!allowed(c, EVENTS)) return false
-        val notice = base(c, EVENTS).setContentTitle("ONNX 视觉 · 监测提醒")
+        val notice = base(c, EVENTS).setContentTitle("镜铃 · 监测提醒")
             .setContentText(message).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(false).setShowWhen(true).setWhen(System.currentTimeMillis())
             .setPriority(NotificationCompat.PRIORITY_MAX).setAutoCancel(true)
