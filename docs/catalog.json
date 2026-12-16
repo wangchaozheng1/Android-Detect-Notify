@@ -1,0 +1,442 @@
+[
+  {
+    "file": "dn-fish.onnx",
+    "title": "水下鱼类",
+    "tip": "适合灰度水下画面，不能据此判断咬钩。",
+    "repo": "akridge/yolo11-fish-detector-grayscale",
+    "revision": "ee89537a26ba73122c1ca99c58ff23a91b361fda",
+    "original": "train/weights/yolo11n-fish-detector-grayscale.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10564655,
+    "sha256": "afadfaaf185894b4ca53a59c6ab36215f60d7bb66cd029bc6456e205be14a7e1",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "labels": [
+      "fish"
+    ]
+  },
+  {
+    "file": "dn-freight.onnx",
+    "title": "仓储物流",
+    "tip": "区分叉车、托盘与料箱，固定货区机位。",
+    "repo": "AllanDai/freightlens-yolo11n-loco",
+    "revision": "904cac44199276d8e9443d692d9640326ab6c8e0",
+    "original": "freightlens-yolo11n-loco.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10607379,
+    "sha256": "3760e6c7dac8016e6bbf3038487281282380d72f22660fc58a5b42329d4370f8",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      9,
+      8400
+    ],
+    "labels": [
+      "small_load_carrier",
+      "forklift",
+      "pallet",
+      "stillage",
+      "pallet_truck"
+    ]
+  },
+  {
+    "file": "dn-chess.onnx",
+    "title": "国际象棋",
+    "tip": "俯拍棋盘，按棋色和棋子类型选目标。",
+    "repo": "Arulsj/chess-piece-detection-yolo11n",
+    "revision": "a65628ff38f91be2244e6534a283087a6b3a74f4",
+    "original": "best_mobile.onnx",
+    "license": "apache-2.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10495193,
+    "sha256": "d2eecaaeeb8ca4608358f2b90b3818336546c3f0b3d0b822134bab5f3d992633",
+    "input": [
+      1,
+      3,
+      416,
+      416
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      16,
+      3549
+    ],
+    "labels": [
+      "white_pawn",
+      "white_knight",
+      "white_bishop",
+      "white_rook",
+      "white_queen",
+      "white_king",
+      "black_pawn",
+      "black_knight",
+      "black_bishop",
+      "black_rook",
+      "black_queen",
+      "black_king"
+    ]
+  },
+  {
+    "file": "dn-fashion.onnx",
+    "title": "服装分类检测",
+    "tip": "上衣、裤装、裙装等，适合正面展示。",
+    "repo": "dumbtintin/yolov8n-deepfashion2",
+    "revision": "fc05ed4886fef17aabb0dac0897831ad97056c4f",
+    "original": "yolov8n-deepfashion2.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 12274796,
+    "sha256": "ce279e4de5d757733df8463216a7ba523fee184c79c5f30b949444ce913c6631",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      17,
+      8400
+    ],
+    "labels": [
+      "short_sleeve_top",
+      "long_sleeve_top",
+      "short_sleeve_outwear",
+      "long_sleeve_outwear",
+      "vest",
+      "sling",
+      "shorts",
+      "trousers",
+      "skirt",
+      "short_sleeve_dress",
+      "long_sleeve_dress",
+      "vest_dress",
+      "sling_dress"
+    ]
+  },
+  {
+    "file": "dn-litter.onnx",
+    "title": "地面烟蒂",
+    "tip": "低机位巡检地面，避开树叶和强阴影。",
+    "repo": "lojony/yolo11n-cigarette-butt-detector",
+    "revision": "2726f3cab27a9440c5c3c8aacc9071cf86be3e36",
+    "original": "yolo11n-cigarette-butts.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10663417,
+    "sha256": "30af3b031f9e1160dd49c712bb3b0c17ec62380d066a7f2e2dea5e1fbe3f1ab1",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "labels": [
+      "butt"
+    ]
+  },
+  {
+    "file": "dn-damage.onnx",
+    "title": "车辆外观损伤",
+    "tip": "近拍车身凹陷或灯具，仅作初筛。",
+    "repo": "sosa123454321/cekicin-damage-yolo11n-onnx",
+    "revision": "d1b028c3b7d7512d8da77497f283177bdb2cb86d",
+    "original": "model.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10614990,
+    "sha256": "0ff1edfd86ffb03b89de0bd5b4be1f81f83096ae1efec2ea24708dde7077f9ee",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      18,
+      8400
+    ],
+    "labels": [
+      "Front-windscreen-damage",
+      "Headlight-damage",
+      "Rear-windscreen-Damage",
+      "Runningboard-Damage",
+      "Sidemirror-Damage",
+      "Taillight-Damage",
+      "bonnet-dent",
+      "boot-dent",
+      "doorouter-dent",
+      "fender-dent",
+      "front-bumper-dent",
+      "quaterpanel-dent",
+      "rear-bumper-dent",
+      "roof-dent"
+    ]
+  },
+  {
+    "file": "dn-road.onnx",
+    "title": "路面坑洞与井盖",
+    "tip": "固定机位拍摄路面，不用于驾驶决策。",
+    "repo": "tahaUgan/pothole-yolo11n",
+    "revision": "5cc2892b1366ca3c70d4ef4b13f1a940dddb2cc5",
+    "original": "pothole2v_320.onnx",
+    "license": "cc-by-4.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10479297,
+    "sha256": "c91b4211d06c915ae94519de9def87461703d612569d3ce239bf69bd7baa8c26",
+    "input": [
+      1,
+      3,
+      320,
+      320
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      6,
+      2100
+    ],
+    "labels": [
+      "Pothole",
+      "Sewage-Manhole"
+    ]
+  },
+  {
+    "file": "dn-text.onnx",
+    "title": "文字区域",
+    "tip": "定位文字框，不识别文字内容。",
+    "repo": "RyanBours/yolo11n-text",
+    "revision": "eccb7d5311561631c66c984398268efe2230e360",
+    "original": "model.onnx",
+    "license": "apache-2.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10604632,
+    "sha256": "d45dbf97e0e68bd5ddfd8d3552f21944ca23ba347c50b77bc31b7879ef5a2c58",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "labels": [
+      "text"
+    ]
+  },
+  {
+    "file": "dn-forest.onnx",
+    "title": "林地巡看",
+    "tip": "林地人车和动物等，仅作辅助观察。",
+    "repo": "sanjeevafk/vanrakshak-forest-yolov8n",
+    "revision": "94a9e8ac5391044eef54b2a8911fe6bf94057be9",
+    "original": "best.onnx",
+    "license": "apache-2.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 12269213,
+    "sha256": "f2d89a656d7bfd34af6392b9965907b8e188e6bb619ecc5f09ebab99f30961d1",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      10,
+      8400
+    ],
+    "labels": [
+      "person",
+      "vehicle",
+      "timber_truck",
+      "fire",
+      "smoke",
+      "elephant"
+    ]
+  },
+  {
+    "file": "dn-pcb.onnx",
+    "title": "PCB 缺陷",
+    "tip": "近拍电路板，检查缺孔、断路等。",
+    "repo": "kenantabak/yolo11s-pcb-defect-inspection-6class-tr",
+    "revision": "088d78be8b0a03c2676a87d9661186b3dc10619f",
+    "original": "best.onnx",
+    "license": "cc-by-4.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 37753415,
+    "sha256": "3b7379856e44c08c7e69a5afea1b4dec9420bd9cee872681d1e7113c82c74ccf",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": true,
+    "output": [
+      1,
+      10,
+      8400
+    ],
+    "labels": [
+      "missing_hole",
+      "mouse_bite",
+      "open_circuit",
+      "short",
+      "spur",
+      "spurious_copper"
+    ]
+  },
+  {
+    "file": "dn-apron.onnx",
+    "title": "机坪地勤",
+    "tip": "适用于机坪场景图片，区分行李车等。",
+    "repo": "kenantabak/yolo11s-airport-apron-ground-vehicles-tr",
+    "revision": "7fef486526f9f0f4186652fc218f333d2ae33967",
+    "original": "best.onnx",
+    "license": "cc-by-4.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 37759648,
+    "sha256": "fe940a84d3cf4e6e8d3fe73c99fac3df0276ed6b97e478442baa9743426c73f6",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": true,
+    "output": [
+      1,
+      14,
+      8400
+    ],
+    "labels": [
+      "aircraft",
+      "baggage",
+      "bus",
+      "conveyor",
+      "fire truck",
+      "followme",
+      "oiltruck",
+      "stair",
+      "tractor",
+      "truck"
+    ]
+  },
+  {
+    "file": "dn-pallet.onnx",
+    "title": "仓库托盘",
+    "tip": "只关注整托盘时使用，避免遮挡。",
+    "repo": "EFFGRP/yolov11n-warehouse-pallets-640",
+    "revision": "3772ca4ed77679ef538e197440f8c44429be11d3",
+    "original": "whole_pallet_n_640.onnx",
+    "license": "agpl-3.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 10604065,
+    "sha256": "7dd846151778a8ad4d976c6e97304c96a66c1641544dd82b0ab6c0b15af992e1",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "labels": [
+      "pallet"
+    ]
+  },
+  {
+    "file": "dn-gesture.onnx",
+    "title": "手语指式字母",
+    "tip": "单手静态字母练习，不能翻译连续手语。",
+    "repo": "tigerhhzz/chinese-sign-language-tigerhhzz-yolo11s",
+    "revision": "a3703a62204ffc76a1e70d20a093aecddf8ef90e",
+    "original": "weights.onnx",
+    "license": "apache-2.0",
+    "embedded": "AGPL-3.0 License (https://ultralytics.com/license)",
+    "size": 37972916,
+    "sha256": "5f189e0b7e4dd70ff01fe19be595ad94e0d9f2ed232e298bd379423af6e2cf17",
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "dynamic": false,
+    "output": [
+      1,
+      34,
+      8400
+    ],
+    "labels": [
+      "A",
+      "B",
+      "C",
+      "CH",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
+      "M",
+      "N",
+      "NG",
+      "O",
+      "P",
+      "Q",
+      "R",
+      "S",
+      "SH",
+      "T",
+      "U",
+      "V",
+      "W",
+      "X",
+      "Y",
+      "Z",
+      "ZH"
+    ]
+  }
+]
