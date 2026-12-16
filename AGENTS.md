@@ -1,5 +1,7 @@
 # AGENTS.md
 
+> 1.1 更新：开发请先读 spec/monitoring.md 和根 README.md。当前采用 Compose + CameraX，Windows 在 android 目录使用 .\gradlew.bat。下文为历史原型记录，技术栈、路径、性能档位和命令冲突时以新规格为准。
+
 本文件是这个仓库给 AI 编码助手使用的 harness 文档。AI 开始工作前应先读本文件，再按需读取 `spec/` 下的具体项目规格。
 
 ## 项目目标

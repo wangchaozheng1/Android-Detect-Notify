@@ -14,14 +14,14 @@ internal data class Result(
 
 internal class ObjectDetector {
     fun detect(
-        inputTensor: FloatArray,
+        inputTensor: FloatBuffer,
         ortEnv: OrtEnvironment,
         ortSession: OrtSession,
         config: YoloPostProcessor.Config
     ): Result {
         val expectedValues = 3 * config.inputWidth * config.inputHeight
-        require(inputTensor.size == expectedValues) {
-            "Expected RGB NCHW tensor with $expectedValues values, got ${inputTensor.size}"
+        require(inputTensor.remaining() == expectedValues) {
+            "Expected RGB NCHW tensor with $expectedValues values, got ${inputTensor.remaining()}"
         }
 
         val tensorShape = longArrayOf(
@@ -33,7 +33,7 @@ internal class ObjectDetector {
         val inputName = ortSession.inputInfo.keys.first()
         val tensor = OnnxTensor.createTensor(
             ortEnv,
-            FloatBuffer.wrap(inputTensor),
+            inputTensor,
             tensorShape
         )
 
@@ -43,8 +43,11 @@ internal class ObjectDetector {
             val inferenceMs = (System.nanoTime() - inferenceStartedNs) / 1_000_000.0
             output.use {
                 val postprocessStartedNs = System.nanoTime()
-                val flatOutput = FloatTensorFlattener.flatten(output.get(0).value)
-                val detections = YoloPostProcessor.process(flatOutput.values, flatOutput.shape, config)
+                val raw = output.get(0) as OnnxTensor
+                val buffer = raw.floatBuffer
+                val values = FloatArray(buffer.remaining())
+                buffer.get(values)
+                val detections = YoloPostProcessor.process(values, raw.info.shape.map { it.toInt() }.toIntArray(), config)
                 val postprocessMs = (System.nanoTime() - postprocessStartedNs) / 1_000_000.0
                 return Result(detections, inferenceMs, postprocessMs)
             }

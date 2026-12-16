@@ -1,0 +1,105 @@
+package ai.onnxruntime.example.objectdetection
+
+import kotlin.math.*
+
+internal data class Options(
+    val file: String = "swift.onnx", val threshold: Int = 40, val front: Boolean = true,
+    val fishing: Boolean = false, val sensitivity: Int = 4, val target: String = "person",
+    val armed: Boolean = false, val vibrate: Boolean = true, val popup: Boolean = true,
+    val remote: Boolean = false, val hook: String = "", val cooldown: Int = 30,
+    val sms: Boolean = false, val simId: Int = -1, val recipient: String = "",
+    val threads: Int = 3, val eco: Boolean = false, val background: Boolean = false
+) {
+    val cpuThreads get() = if (eco) 1 else threads
+    val cameraRate get() = if (eco) 15 else 30
+    val intervalNs get() = if (eco) 110_000_000L else 0L
+}
+
+internal fun validHook(value: String) =
+    Regex("https://open\\.feishu\\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9_-]{16,100}").matches(value)
+
+internal class AlertGate {
+    private var hits = 0
+    private var last = -1L
+    private var latched = false
+    fun check(hit: Boolean, now: Long, seconds: Int, repeatWhilePresent: Boolean = false): Boolean {
+        if (!hit) {
+            hits = 0
+            latched = false
+            return false
+        }
+        hits = (hits + 1).coerceAtMost(3)
+        if (hits < 3 || (latched && !repeatWhilePresent)) return false
+        if (last >= 0 && now - last < seconds * 1000L) return false
+        last = now
+        latched = true
+        return true
+    }
+}
+
+internal data class AlertDecision(val standard: Boolean, val sms: Boolean)
+
+internal class AlertPolicy {
+    private val standardGate = AlertGate()
+    private val smsGate = AlertGate()
+
+    fun decide(o: Options, hit: Boolean, now: Long, inBackground: Boolean): AlertDecision {
+        val active = o.armed && hit
+        val standard = standardGate.check(active, now, o.cooldown,
+            repeatWhilePresent = o.background && inBackground && (o.popup || o.remote))
+        // Keep the charged SMS route edge-triggered, independently of periodic reminders.
+        val sms = smsGate.check(active && o.sms, now, o.cooldown)
+        return AlertDecision(standard, sms)
+    }
+}
+
+internal data class PointRatio(val x: Float, val y: Float)
+internal data class Drift(val y: Float, val text: String, val bite: Boolean = false)
+
+// Fixed camera. Match a small patch of the selected float along the vertical axis.
+internal class FloatTracker {
+    private var patch: IntArray? = null
+    private var lost = 0
+    private var moved = 0
+    private var baseline = 0
+    fun track(rgb: IntArray, w: Int, h: Int, mark: PointRatio, percent: Int): Drift {
+        val x = (mark.x * w).roundToInt().coerceIn(3, w - 4)
+        val y = (mark.y * h).roundToInt().coerceIn(4, h - 5)
+        val reference = patch
+        if (reference == null) {
+            val pixels = IntArray(35) { rgb[(y + it / 5 - 3) * w + x + it % 5 - 2] }
+            if (pixels.maxOf { distance(it, pixels[0]) } < 60)
+                return Drift(mark.y, "对比度低，请点选漂尖与水面交界处")
+            patch = pixels
+            baseline = y
+            return Drift(mark.y, "已锁定漂尖")
+        }
+        var best = Int.MAX_VALUE
+        var pos = baseline
+        for (row in max(3, baseline - h / 8)..min(h - 4, baseline + h / 5)) {
+            var cost = abs(row - baseline) * 8
+            for (i in reference.indices) {
+                cost += distance(reference[i], rgb[(row + i / 5 - 3) * w + x + i % 5 - 2])
+                if (cost >= best) break
+            }
+            if (cost < best) { best = cost; pos = row }
+        }
+        if (best > 35 * 115) {
+            moved = 0
+            lost++
+            return Drift(mark.y, if (lost >= 8) "浮漂消失，疑似黑漂" else "寻找浮漂", lost >= 8)
+        }
+        lost = 0
+        val dy = pos - baseline
+        moved = if (abs(dy) * 100 >= percent * h) moved + 1 else 0
+        val text = when {
+            moved < 3 -> "监测中 · 位移 ${dy * 100 / h}%"
+            dy > 0 -> "浮漂下沉，疑似咬钩"
+            else -> "浮漂上顶，疑似咬钩"
+        }
+        return Drift(pos.toFloat() / h, text, moved >= 3)
+    }
+
+    private fun distance(a: Int, b: Int) = abs((a and 255) - (b and 255)) +
+        abs((a shr 8 and 255) - (b shr 8 and 255)) + abs((a shr 16 and 255) - (b shr 16 and 255))
+}

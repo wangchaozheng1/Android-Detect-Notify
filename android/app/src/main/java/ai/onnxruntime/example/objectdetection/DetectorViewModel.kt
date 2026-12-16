@@ -1,0 +1,269 @@
+package ai.onnxruntime.example.objectdetection
+
+import ai.onnxruntime.OrtEnvironment
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.camera.core.ImageProxy
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.Locale
+
+internal data class CameraState(
+    val options: Options = Options(), val files: List<String> = emptyList(),
+    val status: String = "正在加载模型…", val loading: Boolean = true, val issue: String = "",
+    val model: String = "", val labels: List<String> = emptyList(),
+    val boxes: List<OverlayDetection> = emptyList(), val timing: FrameTiming = FrameTiming(0.0),
+    val fps: Double = 0.0, val previewFps: Double = 0.0, val dropped: Int = 0,
+    val stream: String = "", val logs: String = "", val mark: PointRatio? = null,
+    val drift: Drift? = null, val conversion: String = "", val delivery: String = ""
+)
+
+internal class DetectorViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val prefs = Preferences(app)
+    private val mutable = MutableStateFlow(CameraState(options = prefs.read()))
+    val state = mutable.asStateFlow()
+    private val logs = AppLogBuffer(100)
+    private val generation = AtomicInteger()
+    private val detector = ObjectDetector()
+    private val lock = Mutex()
+    private var engine: Engine? = null
+    private lateinit var env: OrtEnvironment
+    private var buffer: FrameBuffer? = null
+    private var tracker = FloatTracker()
+    @Volatile var inBackground = false
+    val options = state.map { it.options }.distinctUntilChanged()
+    private var alerts = AlertPolicy()
+    private var alertTarget: Pair<Boolean, String>? = null
+    private var epoch = -1
+    private var frames = 0
+    private var start = 0L
+    private var previous = 0L
+    private var skipped = 0
+
+    init {
+        applyOptions(state.value.options)
+        viewModelScope.coroutineContext.job.invokeOnCompletion {
+            Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable {
+                try { engine?.close() } finally { if (::env.isInitialized) env.close() }
+            })
+        }
+    }
+
+    fun applyOptions(settings: Options, uri: Uri? = null) {
+        mutable.update { it.copy(loading = true, issue = "", boxes = emptyList(), mark = null, drift = null) }
+        generation.incrementAndGet()
+        viewModelScope.launch(Dispatchers.IO) {
+            lock.withLock {
+                var imported: File? = null
+                try {
+                    if (!::env.isInitialized) env = OrtEnvironment.getEnvironment()
+                    var o = settings
+                    if (uri != null) {
+                        require(uri.scheme == "content") { "需要系统文件授权" }
+                        val name = app.contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        } ?: uri.lastPathSegment.orEmpty()
+                        require(name.endsWith(".onnx", true) || name.endsWith(".ort", true)) { "请选择 .onnx 或 .ort 文件" }
+                        val safe = name.replace(Regex("[^A-Za-z0-9_.一-龥-]"), "_").takeLast(52)
+                        val file = File(app.filesDir, "user-${System.currentTimeMillis()}-$safe")
+                        imported = file
+                        requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
+                            file.outputStream().use { out ->
+                                val chunk = ByteArray(65536)
+                                var total = 0
+                                while (true) {
+                                    val n = input.read(chunk)
+                                    if (n < 0) break
+                                    total += n
+                                    require(total <= 64 * 1024 * 1024) { "模型超过 64 MiB" }
+                                    out.write(chunk, 0, n)
+                                }
+                            }
+                        }
+                        o = o.copy(file = file.name)
+                    }
+                    val old = state.value.options
+                    val changed = engine == null || o.file != old.file || o.cpuThreads != old.cpuThreads
+                    val active = if (changed) Engine.load(app, env, o) else requireNotNull(engine)
+                    if (changed) {
+                        val prior = engine
+                        engine = active
+                        imported = null
+                        prior?.close()
+                        log(active.details)
+                    }
+                    if (uri != null) o = o.copy(armed = false)
+                    if (o.target !in active.labels) o = o.copy(target = active.labels.first(), armed = false)
+                    prefs.save(o)
+                    val files = app.filesDir.list().orEmpty().filter { it.startsWith("user-") }.sortedDescending()
+                    mutable.update { it.copy(options = o, labels = active.labels, model = active.details,
+                        files = files, loading = false, status = "", delivery = "") }
+                } catch (e: Exception) {
+                    imported?.delete()
+                    val message = "加载失败 · ${e.message?.take(200)}"
+                    mutable.update { it.copy(loading = false, issue = message, status = if (engine == null) message else "") }
+                    log(message)
+                }
+            }
+        }
+    }
+
+    fun log(message: String) {
+        Log.i("ORTObjectDetection", message)
+        logs.add(message)
+        mutable.update { it.copy(logs = logs.copyText()) }
+    }
+    fun clearLogs() { logs.clear(); mutable.update { it.copy(logs = "") } }
+    fun error(stage: String, e: Exception) {
+        val message = "$stage · ${e.message ?: e.javaClass.simpleName}"
+        log(message)
+        mutable.update { it.copy(status = message, boxes = emptyList()) }
+    }
+    fun stopPreview() {
+        generation.incrementAndGet()
+        mutable.update { it.copy(boxes = emptyList(), fps = 0.0, previewFps = 0.0, mark = null, drift = null) }
+    }
+    fun select(p: PointRatio?) {
+        mutable.update { it.copy(mark = p, drift = null) }
+        generation.incrementAndGet()
+    }
+    fun previewRate(rate: Double) = mutable.update { it.copy(previewFps = rate) }
+    fun stopBackground() {
+        val options = state.value.options.copy(background = false)
+        prefs.save(options)
+        mutable.update { it.copy(options = options) }
+    }
+
+    fun convert(ort: Boolean) {
+        if (state.value.loading) return
+        mutable.update { it.copy(loading = true, issue = "", conversion = "") }
+        viewModelScope.launch(Dispatchers.IO) {
+            lock.withLock {
+                try {
+                    val file = ModelConverter.convert(app, env, state.value.options, requireNotNull(engine), ort)
+                    log("转换与试运行通过 · ${file.name}")
+                    mutable.update { it.copy(files = listOf(file.name) + it.files, conversion = "已验证并加入列表 · ${file.name.substringAfter('-').substringAfter('-')}", loading = false) }
+                } catch (e: Exception) {
+                    mutable.update { it.copy(loading = false, issue = "转换失败 · ${e.message?.take(160)}") }
+                }
+            }
+        }
+    }
+
+    fun export(uri: Uri) {
+        val file = state.value.options.file
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val input = if (file in presets) app.assets.open(file) else File(app.filesDir, file).inputStream()
+                input.use { source -> requireNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { source.copyTo(it) } }
+                mutable.update { it.copy(conversion = "已保存到所选位置") }
+            } catch (e: Exception) {
+                mutable.update { it.copy(issue = "保存失败 · ${e.message}") }
+            }
+        }
+    }
+
+    private fun notify(o: Options, text: String, decision: AlertDecision) {
+        log("$text · ${if (inBackground) "后台" else "前台"}")
+        if (decision.sms) viewModelScope.launch(Dispatchers.IO) { SmsAlerts.send(app, o, text) }
+        if (!decision.standard) return
+        if (o.popup) {
+            Notices.banner(text)
+            val posted = runCatching { Notices.alert(app, text) }.getOrDefault(false)
+            log(if (posted) "系统通知已提交" else "系统通知未开启或提交失败")
+        }
+        if (o.vibrate) runCatching { prefs.vibrate() }
+        if (o.remote && validHook(o.hook)) viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching { prefs.send(o.hook, text) }.getOrDefault(false)
+            val msg = if (ok) "飞书已接收" else "飞书发送失败，请检查地址与机器人安全设置"
+            log(msg)
+            mutable.update { it.copy(delivery = msg) }
+        }
+    }
+
+    // CameraX retains only the latest pending frame until the current proxy is closed.
+    fun analyze(image: ImageProxy, w: Int, h: Int, mirrored: Boolean) {
+        val token = generation.get()
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                lock.withLock {
+                    val snapshot = state.value
+                    if (snapshot.loading || token != generation.get()) return@launch
+                    val o = snapshot.options
+                    val active = engine ?: return@launch
+                    val t = System.nanoTime()
+                    if (epoch != token) {
+                        epoch = token
+                        frames = 0; start = t; previous = 0; skipped = 0
+                        tracker = FloatTracker()
+                        val target = o.fishing to o.target
+                        if (target != alertTarget) {
+                            alerts = AlertPolicy()
+                            alertTarget = target
+                        }
+                    }
+                    val timestamp = image.imageInfo.timestamp
+                    if (o.eco && timestamp > previous && timestamp-previous < o.intervalNs) return@launch
+                    val width = if (o.fishing) 256 else active.width
+                    val height = if (o.fishing) 512 else active.height
+                    val frame = buffer?.takeIf { it.w == width && it.h == height }
+                        ?: FrameBuffer(width, height).also { buffer = it }
+                    val transform = frame.prepare(image, w, h, mirrored, o.fishing)
+                    val prepared = System.nanoTime()
+                    var drift: Drift? = null
+                    var inference = 0.0
+                    val boxes = if (o.fishing) {
+                        val p = snapshot.mark
+                        if (p != null) {
+                            val sx = (p.x*w-transform.previewOffsetX)/transform.previewScale
+                            val sy = (p.y*h-transform.previewOffsetY)/transform.previewScale
+                            val point = PointRatio((sx*transform.letterboxScale+transform.letterboxPadX)/width,
+                                (sy*transform.letterboxScale+transform.letterboxPadY)/height)
+                            val d = tracker.track(frame.pixels, width, height, point, o.sensitivity)
+                            val y = (d.y*height-transform.letterboxPadY)/transform.letterboxScale
+                            drift = d.copy(y = (y*transform.previewScale+transform.previewOffsetY)/h)
+                        }
+                        emptyList()
+                    } else {
+                        val config = YoloPostProcessor.Config(width, height, active.labels.size, o.threshold/100f, .45f)
+                        val result = detector.detect(frame.tensor, env, active.session, config)
+                        inference = result.inferenceMs
+                        result.detections.map { CoordinateMapper.map(it, transform) }
+                            .filter { it.right > it.left && it.bottom > it.top }
+                    }
+                    if (generation.get() != token) return@launch
+                    val now = System.nanoTime()
+                    val timing = FrameTiming((prepared-t)/1e6, inference, (now-prepared)/1e6-inference)
+                    if (!o.eco && previous > 0) skipped += (((timestamp-previous+16_666_666)/33_333_333).toInt()-1).coerceAtLeast(0)
+                    previous = timestamp
+                    frames++
+                    var fps = snapshot.fps
+                    if (now-start >= 1_000_000_000L) {
+                        fps = frames * 1e9 / (now-start)
+                        log("mode=%s preview=%.2f fps=%.3f frames=%d elapsedNs=%d objects=%d skipped=%d prep=%.2f inference=%.2f post=%.2f total=%.2f".format(
+                            Locale.US, if (o.fishing) "float" else o.file, snapshot.previewFps, fps, frames,
+                            now-start, boxes.size, skipped, timing.preprocessMs, inference, timing.postprocessMs, timing.totalMs))
+                        frames = 0; start = now
+                    }
+                    val hit = if (o.fishing) drift?.bite == true else boxes.any { active.labels[it.classIndex] == o.target }
+                    val decision = alerts.decide(o, hit, SystemClock.elapsedRealtime(), inBackground)
+                    if (decision.standard || decision.sms)
+                        notify(o, drift?.text ?: "检测到 ${o.target}", decision)
+                    mutable.update { if (generation.get() != token) it else it.copy(status = "", drift = drift,
+                        boxes = boxes, fps = fps, dropped = skipped, timing = timing,
+                        stream = "分析 ${image.width}×${image.height} · 视口 $w×$h") }
+                }
+            } catch (e: Exception) {
+                if (token == generation.get()) error("分析失败", e)
+            }
+        }.invokeOnCompletion { image.close() }
+    }
+}

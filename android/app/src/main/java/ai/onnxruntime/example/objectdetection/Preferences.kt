@@ -1,0 +1,67 @@
+package ai.onnxruntime.example.objectdetection
+
+import android.app.Application
+import android.os.*
+import org.json.JSONObject
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+internal class Preferences(private val app: Application) {
+    private val prefs = app.getSharedPreferences("monitor", 0)
+    fun read() = Options(
+        sms = prefs.getBoolean("sms", false),
+        simId = prefs.getInt("simId", -1),
+        recipient = prefs.getString("recipient", null).orEmpty(),
+        file = prefs.getString("file", null) ?: "swift.onnx",
+        threshold = prefs.getInt("threshold", 40),
+        front = prefs.getBoolean("front", true),
+        fishing = prefs.getBoolean("fishing", false),
+        sensitivity = prefs.getInt("sense", 4),
+        target = prefs.getString("target", null) ?: "person",
+        armed = prefs.getBoolean("armed", false),
+        vibrate = prefs.getBoolean("vibrate", true),
+        popup = prefs.getBoolean("popup", true),
+        remote = prefs.getBoolean("remote", false),
+        hook = prefs.getString("hook", null).orEmpty(),
+        cooldown = prefs.getInt("cooldown", 30),
+        eco = prefs.getBoolean("eco", false),
+        background = prefs.getBoolean("background", false),
+        threads = prefs.getInt("threads", 3)
+    )
+    fun save(o: Options) {
+        prefs.edit().putBoolean("sms", o.sms).putInt("simId", o.simId)
+            .putString("recipient", o.recipient).putBoolean("eco", o.eco).putBoolean("background", o.background).putString("file", o.file).putInt("threshold", o.threshold)
+            .putBoolean("front", o.front).putBoolean("fishing", o.fishing)
+            .putInt("sense", o.sensitivity).putString("target", o.target)
+            .putBoolean("armed", o.armed).putBoolean("vibrate", o.vibrate)
+            .putBoolean("popup", o.popup).putBoolean("remote", o.remote)
+            .putString("hook", o.hook).putInt("cooldown", o.cooldown)
+            .putInt("threads", o.threads).apply()
+    }
+
+    @Suppress("DEPRECATION")
+    fun vibrate() {
+        val motor = app.getSystemService(Vibrator::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) motor.vibrate(VibrationEffect.createOneShot(450, VibrationEffect.DEFAULT_AMPLITUDE))
+        else motor.vibrate(450)
+    }
+
+    fun send(hook: String, text: String): Boolean {
+        require(validHook(hook))
+        val request = URL(hook).openConnection() as HttpsURLConnection
+        try {
+            request.instanceFollowRedirects = false
+            request.connectTimeout = 5000
+            request.readTimeout = 5000
+            request.requestMethod = "POST"
+            request.doOutput = true
+            request.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            val body = JSONObject().put("msg_type", "text")
+                .put("content", JSONObject().put("text", "ONNX 视觉 · $text"))
+            request.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (request.responseCode !in 200..299) return false
+            val reply = JSONObject(request.inputStream.bufferedReader().use { it.readText() })
+            return reply.optInt("code", reply.optInt("StatusCode", -1)) == 0
+        } finally { request.disconnect() }
+    }
+}

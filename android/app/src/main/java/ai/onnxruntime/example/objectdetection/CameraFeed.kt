@@ -1,0 +1,99 @@
+package ai.onnxruntime.example.objectdetection
+
+import androidx.camera.core.*
+import kotlinx.coroutines.asExecutor
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+
+@Composable
+internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modifier) {
+    val context = LocalContext.current
+    val preferFront = options.front
+    val service by MonitorService.active.collectAsState()
+    val owner = service ?: LocalLifecycleOwner.current
+    val rate = options.cameraRate
+    val intent = remember(context) { android.content.Intent(context, MonitorService::class.java) }
+    val stopped by MonitorService.stopped.collectAsState()
+    LaunchedEffect(stopped) {
+        if (stopped) {
+            vm.stopBackground()
+            MonitorService.stopped.value = false
+        }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(options.background) {
+        if (options.background && !MonitorService.stopped.value) {
+            if (Notices.allowed(context, Notices.SERVICE)) {
+                try { ContextCompat.startForegroundService(context, intent) }
+                catch (e: RuntimeException) { vm.stopBackground(); vm.error("后台监测启动失败", e) }
+            } else vm.stopBackground()
+        }
+        onPauseOrDispose { }
+    }
+    DisposableEffect(options.background) {
+        onDispose { if (options.background) context.stopService(intent) }
+    }
+    val view = remember(context) {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    AndroidView({ view }, modifier.onSizeChanged { size = it })
+    if (size.width == 0 || size.height == 0) return
+    DisposableEffect(view, owner, size, preferFront, rate) {
+        val main = ContextCompat.getMainExecutor(context)
+        val future = ProcessCameraProvider.getInstance(context)
+        val preview = Preview.Builder().setTargetFrameRate(android.util.Range(rate, rate)).build()
+        val analysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+        var provider: ProcessCameraProvider? = null
+        val disposed = java.util.concurrent.atomic.AtomicBoolean()
+        var count = 0
+        var since = System.nanoTime()
+        val listener = PreviewView.OnFrameUpdateListener {
+            count++
+            val now = System.nanoTime()
+            if (now - since >= 1_000_000_000L) {
+                vm.previewRate(count * 1e9 / (now - since))
+                since = now
+                count = 0
+            }
+        }
+        view.setFrameUpdateListener(main, listener)
+        future.addListener({
+            if (!disposed.get()) try {
+                val cameras = future.get()
+                provider = cameras
+                val front = if (preferFront) cameras.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                    else !cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                preview.setSurfaceProvider(view.surfaceProvider)
+                analysis.setAnalyzer(kotlinx.coroutines.Dispatchers.Default.asExecutor()) { image ->
+                    if (disposed.get()) image.close() else vm.analyze(image, size.width, size.height, front)
+                }
+                val group = UseCaseGroup.Builder().setViewPort(requireNotNull(view.viewPort))
+                    .addUseCase(preview).addUseCase(analysis).build()
+                val camera = cameras.bindToLifecycle(owner, selector, group)
+                vm.log("Camera ${camera.cameraInfo.lensFacing} · Preview ${preview.resolutionInfo?.resolution} · Analysis ${analysis.resolutionInfo?.resolution}")
+            } catch (e: Exception) {
+                vm.error("相机启动失败", e)
+            }
+        }, main)
+        onDispose {
+            disposed.set(true)
+            analysis.clearAnalyzer()
+            provider?.unbind(preview, analysis)
+            vm.stopPreview()
+        }
+    }
+}
