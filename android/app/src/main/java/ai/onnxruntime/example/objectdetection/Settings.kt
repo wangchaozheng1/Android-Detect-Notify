@@ -93,6 +93,8 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                     FilterChip(!o.fishing, { o = o.copy(fishing = false) }, { Text("目标检测") }, Modifier.tag("detect"))
                     FilterChip(o.fishing, { o = o.copy(fishing = true) }, { Text("钓鱼看漂") }, Modifier.tag("fish"))
                 }
+                Toggle("高清采集 · 请求 1080p", o.hd, "hd") { o = o.copy(hd = it) }
+                Text("实际相机尺寸见运行记录。模型输入尺寸保持不变。", style = MaterialTheme.typography.bodySmall)
                 Toggle("前置摄像头", o.front, "front") { o = o.copy(front = it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilterChip(!o.eco, { o = o.copy(eco = false) }, { Text("性能") }, Modifier.tag("performance"))
@@ -103,6 +105,17 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                 Toggle("后台持续监测", o.background, "background") { o = o.copy(background = it) }
                 Text("开启后进入设置或返回桌面仍会监测，退出任务或点常驻通知中的停止按钮可结束后台监测。", style = MaterialTheme.typography.bodySmall)
             }
+            if (!o.fishing) Text("下方快捷选项会关闭目标提醒、短信和飞书。保存后可重新启用。", style = MaterialTheme.typography.bodySmall)
+            if (!o.fishing) Button({
+                o = o.copy(file = "yolov8n.onnx", threads = 4, hd = true, eco = false, backend = "GPU",
+                    armed = false, sms = false, remote = false, focus = false)
+                query = ""
+            }, Modifier.fillMaxWidth().tag("gpu_boost"), enabled = !s.loading) { Text("一键 GPU 加速 · 1080p / 640²") }
+            if (!o.fishing) OutlinedButton({
+                o = o.copy(file = "hd640.onnx", threads = 5, hd = true, eco = false, backend = "CPU",
+                    armed = false, sms = false, remote = false, focus = false)
+                query = ""
+            }, Modifier.fillMaxWidth().tag("hd_boost"), enabled = !s.loading) { Text("CPU 高清加速 · 1080p / 640² / 5 线程") }
             if (o.fishing) Section("浮漂跟踪") {
                 Text("固定手机，返回预览点选漂尖。监测持续下沉、上顶或消失，波浪和晃动可能误报。")
                 Text("位移阈值 · 画面高度的 ${o.sensitivity}%")
@@ -110,14 +123,14 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
             } else Section("检测模型") {
                 for (file in presets.keys + s.files) {
                     val title = presets[file] ?: file.substringAfter('-').substringAfter('-')
-                    Row(Modifier.fillMaxWidth().clickable { if (file != o.file) { o = o.copy(file = file, armed = false, remote = false, sms = false, focus = false); query = "" } }.padding(vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().clickable { if (file != o.file) { o = o.copy(file = file, threads = if (file == "hd640.onnx") 5 else o.threads, armed = false, remote = false, sms = false, focus = false); query = "" } }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(file == o.file, null, Modifier.tag(file))
                         Text(title, Modifier.padding(start = 12.dp))
                     }
                 }
                 if (o.file != s.options.file) Text("请先保存并加载模型，再重新选择提醒目标。")
-                Text("三档共用 YOLOv8n 权重。输入越小，越容易漏掉远处目标。", style = MaterialTheme.typography.bodySmall)
+                Text("高清加速保留 640×640 输入，半精度可能影响临界目标。精细档保留原始权重。", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.tag("import"), enabled = !s.loading && o == s.options) {
                     Text("从文件导入 ONNX / ORT")
                 }
@@ -134,11 +147,20 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                 TextButton({ export.launch(o.file) }, Modifier.tag("export"), enabled = ready) { Text("导出当前模型到文件") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("置信度 ${o.threshold}%", Modifier.weight(1f))
-                    TextButton({ o = o.copy(threshold = 40, threads = 3) }, Modifier.tag("reset_detect")) { Text("恢复检测参数") }
+                    TextButton({ o = o.copy(threshold = 40, threads = 3, backend = "CPU") }, Modifier.tag("reset_detect")) { Text("恢复检测参数") }
                 }
                 Slider(o.threshold.toFloat(), { o = o.copy(threshold = it.toInt()) }, Modifier.tag("threshold"), valueRange = 10f..95f, steps = 16)
+                if (!o.eco && o.file == "yolov8n.onnx") {
+                    Text("精细档推理引擎")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (name in listOf("CPU", "XNNPACK", "NNAPI", "GPU", "GPU32")) {
+                            FilterChip(o.backend == name, { o = o.copy(backend = name) }, { Text(name) }, Modifier.tag("engine_$name"))
+                        }
+                    }
+                    Text("GPU 默认允许半精度，GPU32 优先精度。NNAPI 可能仅使用系统参考实现。试跑失败切回 CPU。", style = MaterialTheme.typography.bodySmall)
+                }
                 Text("CPU 线程 · ${o.cpuThreads}")
-                if (!o.eco) Slider(o.threads.toFloat(), { o = o.copy(threads = it.toInt()) }, Modifier.tag("threads"), valueRange = 1f..6f, steps = 4)
+                if (!o.eco) Slider(o.threads.toFloat(), { o = o.copy(threads = it.toInt()) }, Modifier.tag("threads"), valueRange = 1f..8f, steps = 6)
             }
             Section("提醒") {
                 if (o.file == s.options.file || o.file in presets || o.fishing)

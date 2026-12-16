@@ -39,6 +39,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     @Volatile var draft: Options? = null
     private lateinit var env: OrtEnvironment
     private var buffer: FrameBuffer? = null
+    private val hdSpare = java.util.concurrent.atomic.AtomicReference<FrameBuffer?>()
     private var tracker = FloatTracker()
     @Volatile var inBackground = false
     val options = state.map { it.options }.distinctUntilChanged()
@@ -101,8 +102,15 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         require(expected == null || known == expected) { "专区模型校验失败，请重新下载" }
                         if (known != null) log("校验通过 · ${known.name} · ${known.source}")
                     }
-                    val changed = engine == null || o.file != old.file || o.cpuThreads != old.cpuThreads
-                    val active = if (changed) Engine.load(app, env, o) else requireNotNull(engine)
+                    val changed = engine == null || o.file != old.file || o.cpuThreads != old.cpuThreads || o.provider != old.provider
+                    val active = if (!changed) requireNotNull(engine) else try {
+                        Engine.load(app, env, o)
+                    } catch (e: Exception) {
+                        if (o.provider == "CPU") throw e
+                        log("${o.provider} 初始化失败，切回 CPU · ${e.message?.take(140)}")
+                        o = o.copy(backend = "CPU")
+                        Engine.load(app, env, o)
+                    }
                     if (changed) {
                         val prior = engine
                         engine = active
@@ -207,8 +215,25 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
     // CameraX retains only the latest pending frame until the current proxy is closed.
     fun analyze(image: ImageProxy, w: Int, h: Int, mirrored: Boolean) {
         val token = generation.get()
+        val released = java.util.concurrent.atomic.AtomicBoolean()
+        fun releaseImage() { if (released.compareAndSet(false, true)) image.close() }
         viewModelScope.launch(Dispatchers.Default) {
+            var staged: FrameBuffer? = null
             try {
+                val initial = state.value
+                if (initial.loading || token != generation.get()) return@launch
+                val stamp = image.imageInfo.timestamp
+                val sensorWidth = image.width
+                val sensorHeight = image.height
+                // Stage one frame while the previous frame runs on the accelerator or CPU. Keep the proxy
+                // until the mutex is acquired so CameraX cannot build a queue of old frames.
+                val stageStart = System.nanoTime()
+                val stagedTransform = if (initial.options.pipeline) {
+                    val next = hdSpare.getAndSet(null) ?: FrameBuffer(640, 640)
+                    staged = next
+                    next.prepare(image, w, h, mirrored, false, initial.options.gpu)
+                } else null
+                val stageNs = System.nanoTime() - stageStart
                 lock.withLock {
                     val snapshot = state.value
                     if (snapshot.loading || token != generation.get()) return@launch
@@ -225,13 +250,14 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                             alertTarget = target
                         }
                     }
-                    val timestamp = image.imageInfo.timestamp
+                    val timestamp = stamp
                     if (o.eco && timestamp > previous && timestamp-previous < o.intervalNs) return@launch
                     val width = if (o.fishing) 256 else active.width
                     val height = if (o.fishing) 512 else active.height
-                    val frame = buffer?.takeIf { it.w == width && it.h == height }
+                    val frame = staged ?: buffer?.takeIf { it.w == width && it.h == height }
                         ?: FrameBuffer(width, height).also { buffer = it }
-                    val transform = frame.prepare(image, w, h, mirrored, o.fishing)
+                    val transform = stagedTransform ?: frame.prepare(image, w, h, mirrored, o.fishing)
+                    if (staged != null) releaseImage()
                     val prepared = System.nanoTime()
                     var drift: Drift? = null
                     var inference = 0.0
@@ -249,14 +275,14 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         emptyList()
                     } else {
                         val config = YoloPostProcessor.Config(width, height, active.labels.size, o.threshold/100f, .45f)
-                        val result = detector.detect(frame.tensor, env, active.session, config)
+                        val result = active.gpu?.detect(frame.tensor, config) ?: detector.detect(frame.tensor, env, active, config)
                         inference = result.inferenceMs
                         result.detections.map { CoordinateMapper.map(it, transform) }
                             .filter { it.right > it.left && it.bottom > it.top }
                     }
                     if (generation.get() != token) return@launch
                     val now = System.nanoTime()
-                    val timing = FrameTiming((prepared-t)/1e6, inference, (now-prepared)/1e6-inference)
+                    val timing = FrameTiming((if (staged != null) stageNs else prepared-t)/1e6, inference, (now-prepared)/1e6-inference)
                     if (!o.eco && previous > 0) skipped += (((timestamp-previous+16_666_666)/33_333_333).toInt()-1).coerceAtLeast(0)
                     previous = timestamp
                     frames++
@@ -275,11 +301,13 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         notify(o, drift?.text ?: "检测到 ${o.target} × $matches", decision)
                     mutable.update { if (generation.get() != token) it else it.copy(status = "", drift = drift,
                         matches = matches, boxes = boxes, fps = fps, dropped = skipped, timing = timing,
-                        stream = "分析 ${image.width}×${image.height} · 视口 $w×$h") }
+                        stream = "分析 ${sensorWidth}×${sensorHeight} · 视口 $w×$h") }
                 }
             } catch (e: Exception) {
                 if (token == generation.get()) error("分析失败", e)
+            } finally {
+                staged?.let { hdSpare.compareAndSet(null, it) }
             }
-        }.invokeOnCompletion { image.close() }
+        }.invokeOnCompletion { releaseImage() }
     }
 }

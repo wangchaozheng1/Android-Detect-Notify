@@ -1,6 +1,6 @@
 # 自选识别提醒 · Android Detect & Notify
 
-[**⬇ 直接下载 Android 安装包（v1.3）**](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/download/v1.3/DetectNotify.apk) · [版本说明与 SHA-256](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/tag/v1.3)
+[**⬇ 直接下载 Android 安装包（v1.5）**](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/download/v1.5/DetectNotify.apk) · [版本说明与 SHA-256](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/tag/v1.5)
 
 **手机识别什么、识别后通知谁，都由你选。** 从内置模型选择类别，或导入自己的 ONNX 模型。镜头前出现指定目标，或水面的漂尖突然下沉，你可以在本机看到提醒，也可以让另一台手机通过飞书群或短信收到消息。
 
@@ -44,6 +44,14 @@
 | 场景参数 | 专项模型 | 保存前可撤销 |
 | :---: | :---: | :---: |
 | ![选择场景](docs/screens/v13scene.png) | ![专项库](docs/screens/v13hub.png) | ![设置草稿](docs/screens/v13draft.png) |
+
+## v1.5 GPU 加速 · 前置双路 1080p 实测 30.07 FPS
+
+在设置中选择「目标检测 → 一键 GPU 加速 → 保存并返回监测」。iQOO Neo10 前摄双路 1080p 下，内置 YOLOv8n 保留 640×640 输入。GPU 允许使用半精度，GPU32 优先保留精度。切换快捷档后请重新核对提醒设置。前摄实测 120.302 秒完成 3,617 帧，约为此前 CPU 高清档的 3.12 倍。实测画面无目标，密集场景帧率可能降低。[真机帧率和固定样图吞吐](docs/gpu-benchmark.md)
+
+## v1.4 高清加速
+
+前摄实测双路 1080p，模型保留 640×640 输入。点设置 → 目标检测 → CPU 高清加速 → 保存。启用后需重新选择提醒渠道。[测速方法、数据和限制](docs/hd-benchmark.md)。
 
 ## 快速体验
 
@@ -116,7 +124,7 @@ adb version
 .\verify-apk.ps1
 ```
 
-首次需联网下载 Gradle 和依赖，缓存完整后可加 `--offline`。构建产物为 `android\app\build\outputs\apk\debug\app-debug.apk`。校验脚本核对三份模型的 SHA-256、未压缩打包状态及 arm64-v8a 的 ONNX Runtime 和 JNI 库。
+首次需联网下载 Gradle 和依赖，缓存完整后可加 `--offline`。构建产物为 `android\app\build\outputs\apk\debug\app-debug.apk`。校验脚本核对四份模型的 SHA-256、未压缩打包状态及 arm64-v8a 的 ONNX Runtime 和 JNI 库。
 
 ### 没有手机也能调试
 

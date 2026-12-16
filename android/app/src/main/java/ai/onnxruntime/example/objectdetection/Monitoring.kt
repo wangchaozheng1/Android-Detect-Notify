@@ -9,8 +9,12 @@ internal data class Options(
     val remote: Boolean = false, val hook: String = "", val cooldown: Int = 30,
     val sms: Boolean = false, val simId: Int = -1, val recipient: String = "",
     val minimum: Int = 1, val confirm: Int = 3, val zone: Int = 100, val focus: Boolean = false,
+    val backend: String = "CPU", val hd: Boolean = false,
     val threads: Int = 3, val eco: Boolean = false, val background: Boolean = false
 ) {
+    val provider get() = if (!eco && file == "yolov8n.onnx" && (backend == "XNNPACK" || backend == "NNAPI" || backend == "GPU" || backend == "GPU32")) backend else "CPU"
+    val gpu get() = provider == "GPU" || provider == "GPU32"
+    val pipeline get() = !eco && !fishing && (file == "hd640.onnx" || provider == "NNAPI" || gpu)
     val cpuThreads get() = if (eco) 1 else threads
     val cameraRate get() = if (eco) 15 else 30
     val intervalNs get() = if (eco) 110_000_000L else 0L

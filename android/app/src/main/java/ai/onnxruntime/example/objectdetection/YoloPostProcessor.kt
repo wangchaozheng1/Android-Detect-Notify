@@ -24,6 +24,31 @@ internal object YoloPostProcessor {
         val classOffset = if (hasObjectness) 5 else 4
         val detections = mutableListOf<DetectionBox>()
 
+        // Attribute-major raw YOLO: scan the contiguous scores, visiting box coordinates
+        // only for candidates above threshold. Keep the first class in a tie.
+        if (layout.attrFirst && !hasObjectness) {
+            val n = layout.candidateCount
+            val best = IntArray(n) { -1 }
+            var k = 4*n
+            while (k < layout.attributeCount*n) {
+                val limit = k+n
+                var i = 0
+                while (k < limit) {
+                    if (values[k] >= config.confidenceThreshold && (best[i] < 0 || values[k] > values[best[i]])) best[i] = k
+                    i++
+                    k++
+                }
+            }
+            for (i in best.indices) {
+                val index = best[i]
+                if (index >= 0 && values[i+2*n] > 0 && values[i+3*n] > 0) {
+                    detections += DetectionBox(values[i], values[i+n], values[i+2*n], values[i+3*n],
+                        values[index], index/n - 4)
+                }
+            }
+            return nms(detections, config.iouThreshold)
+        }
+
         for (candidateIndex in 0 until layout.candidateCount) {
             val objectness = if (hasObjectness) {
                 layout.value(values, candidateIndex, 4)

@@ -2,9 +2,7 @@ package ai.onnxruntime.example.objectdetection
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
-import java.util.Collections
 
 internal data class Result(
     val detections: List<DetectionBox>,
@@ -13,10 +11,11 @@ internal data class Result(
 )
 
 internal class ObjectDetector {
+    private var scratch = FloatArray(0)
     fun detect(
         inputTensor: FloatBuffer,
         ortEnv: OrtEnvironment,
-        ortSession: OrtSession,
+        engine: Engine,
         config: YoloPostProcessor.Config
     ): Result {
         val expectedValues = 3 * config.inputWidth * config.inputHeight
@@ -30,7 +29,6 @@ internal class ObjectDetector {
             config.inputHeight.toLong(),
             config.inputWidth.toLong()
         )
-        val inputName = ortSession.inputInfo.keys.first()
         val tensor = OnnxTensor.createTensor(
             ortEnv,
             inputTensor,
@@ -39,13 +37,14 @@ internal class ObjectDetector {
 
         tensor.use {
             val inferenceStartedNs = System.nanoTime()
-            val output = ortSession.run(Collections.singletonMap(inputName, tensor))
+            val output = engine.run(tensor)
             val inferenceMs = (System.nanoTime() - inferenceStartedNs) / 1_000_000.0
             output.use {
                 val postprocessStartedNs = System.nanoTime()
                 val raw = output.get(0) as OnnxTensor
-                val buffer = raw.floatBuffer
-                val values = FloatArray(buffer.remaining())
+                val buffer = engine.output?.duplicate() ?: raw.floatBuffer
+                if (scratch.size != buffer.remaining()) scratch = FloatArray(buffer.remaining())
+                val values = scratch
                 buffer.get(values)
                 val detections = YoloPostProcessor.process(values, raw.info.shape.map { it.toInt() }.toIntArray(), config)
                 val postprocessMs = (System.nanoTime() - postprocessStartedNs) / 1_000_000.0

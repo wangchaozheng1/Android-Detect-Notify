@@ -30,7 +30,9 @@ internal class Preferences(private val app: Application) {
         confirm = prefs.getInt("confirm", 3).coerceIn(1, 10),
         zone = prefs.getInt("zone", 100).coerceIn(30, 100),
         focus = prefs.getBoolean("focus", false),
-        threads = prefs.getInt("threads", 3)
+        backend = prefs.getString("backend", "CPU") ?: "CPU",
+        hd = prefs.getBoolean("hd", false),
+        threads = prefs.getInt("threads", 3).coerceIn(1, 8)
     )
     fun save(o: Options) {
         prefs.edit().putBoolean("sms", o.sms).putInt("simId", o.simId)
@@ -42,6 +44,7 @@ internal class Preferences(private val app: Application) {
             .putString("hook", o.hook).putInt("cooldown", o.cooldown)
             .putInt("minimum", o.minimum).putInt("confirm", o.confirm)
             .putInt("zone", o.zone).putBoolean("focus", o.focus)
+            .putString("backend", o.backend).putBoolean("hd", o.hd)
             .putInt("threads", o.threads).apply()
     }
 

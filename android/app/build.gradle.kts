@@ -10,8 +10,8 @@ android {
         applicationId = "ai.onnxruntime.example.objectdetection"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.5"
     }
     buildFeatures { compose = true }
     if (providers.gradleProperty("parallelDebug").orNull == "true") {
@@ -19,7 +19,7 @@ android {
             applicationIdSuffix = ".preview"
         }
     }
-    androidResources { noCompress += listOf("onnx", "ort") }
+    androidResources { noCompress += listOf("onnx", "ort", "tflite") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -37,5 +37,8 @@ dependencies {
     implementation(libs.binding)
     implementation(libs.preview)
     implementation(libs.ort)
+    implementation(libs.litert.core)
+    implementation(libs.litert.gpu)
+    implementation(libs.litert.gpu.api)
     testImplementation(libs.junit)
 }

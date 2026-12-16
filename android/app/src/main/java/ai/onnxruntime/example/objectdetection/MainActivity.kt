@@ -198,7 +198,7 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
         }
         Row(Modifier.fillMaxWidth().onSizeChanged { hudHeight = it.height }.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f).background(panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
-                Text(if (o.fishing) "浮漂监测" else "${presets[o.file]?.substringBefore(' ') ?: "自定义"} · ${state.boxes.size} 个目标", Modifier.tag("objects"), color = mint)
+                Text(if (o.fishing) "浮漂监测" else "${if (o.gpu) o.provider else presets[o.file]?.substringBefore(' ') ?: "自定义"} · ${state.boxes.size} 个目标", Modifier.tag("objects"), color = mint)
                 Text("预览 %.1f   ${if (o.fishing) "跟踪" else "推理"} %.1f FPS".format(Locale.US, state.previewFps, state.fps),
                     Modifier.tag("fps"), style = MaterialTheme.typography.bodySmall)
                 Text(if (o.eco) "低功耗 · %.1f ms".format(state.timing.totalMs) else "总计 %.1f ms · 估计跳帧 %d".format(state.timing.totalMs, state.dropped),

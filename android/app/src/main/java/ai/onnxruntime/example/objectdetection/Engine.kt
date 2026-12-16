@@ -9,22 +9,59 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 
-internal val presets = linkedMapOf("swift.onnx" to "极速 128×256", "lite.onnx" to "轻量 96×192", "yolov8n.onnx" to "精细 640×640")
+internal val presets = linkedMapOf("swift.onnx" to "极速 128×256", "lite.onnx" to "轻量 96×192", "hd640.onnx" to "高清加速 640×640 · FP16", "yolov8n.onnx" to "精细 640×640 · FP32")
 
 internal class Engine(val session: OrtSession, val width: Int, val height: Int,
     val labels: List<String>, val details: String) : AutoCloseable {
-    override fun close() = session.close()
+    // Pin only the known fixed-shape bundled HD output. ORT leaves pinned tensor ownership to us.
+    var gpu: GpuRunner? = null
+        private set
+    private var pinned: OnnxTensor? = null
+    var output: java.nio.FloatBuffer? = null
+        private set
+    fun pinHd(env: OrtEnvironment) {
+        val values = ByteBuffer.allocateDirect(84 * 8400 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        pinned = OnnxTensor.createTensor(env, values, longArrayOf(1, 84, 8400))
+        output = values
+    }
+    fun run(input: OnnxTensor): OrtSession.Result {
+        val feeds = mapOf(session.inputNames.first() to input)
+        val out = pinned ?: return session.run(feeds)
+        return session.run(feeds, mapOf(session.outputNames.first() to out))
+    }
+    override fun close() {
+        try { gpu?.close() } finally { try { pinned?.close() } finally { session.close() } }
+    }
 
     companion object {
         fun load(app: Application, env: OrtEnvironment, o: Options): Engine {
-            val bytes = if (o.file in presets) app.assets.open(o.file).use { it.readBytes() }
+            val asset = if (o.provider == "NNAPI") "nnapi640.onnx" else o.file
+            val bytes = if (o.file in presets) app.assets.open(asset).use { it.readBytes() }
                 else File(app.filesDir, o.file).readBytes()
             val session = OrtSession.SessionOptions().use {
-                it.setIntraOpNumThreads(o.cpuThreads)
+                it.setIntraOpNumThreads(if (o.provider == "XNNPACK") 1 else o.cpuThreads)
+                when (o.provider) {
+                    "NNAPI" -> {
+                        require(android.os.Build.VERSION.SDK_INT >= 29) { "需要 Android 10 或更高版本" }
+                        it.enableProfiling(File(app.cacheDir, "probe-" + System.nanoTime()).absolutePath)
+                        it.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_INFO)
+                        it.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16,
+                            ai.onnxruntime.providers.NNAPIFlags.CPU_DISABLED))
+                    }
+                    "XNNPACK" -> {
+                        it.addConfigEntry("session.intra_op.allow_spinning", "0")
+                        it.addXnnpack(mapOf("intra_op_num_threads" to o.cpuThreads.toString()))
+                    }
+                }
                 it.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 env.createSession(bytes, it)
             }
             try {
+                val report = when {
+                    o.gpu -> "实际推理 gpu640.tflite · RGB NHWC 640×640 · 三尺度检测头\n源模型与标签\n"
+                    o.provider == "NNAPI" -> NnapiProbe.verify(env, session) + "\n"
+                    else -> ""
+                }
                 val input = session.inputInfo.values.single().info as TensorInfo
                 val output = session.outputInfo.values.single().info as TensorInfo
                 val dims = input.shape
@@ -50,12 +87,14 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 }
                 val builtIn = o.file in presets
                 val details = ModelDetails.formatModel(ModelRuntimeDetails(
-                    o.file, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
+                    asset, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
                     env.version, session.inputInfo.map { "${it.key} ${it.value.info}" },
                     session.outputInfo.map { "${it.key} ${it.value.info}" }, "$w×$h", labels.size,
-                    if (names.isEmpty()) "classes.txt" else "ONNX metadata", if (builtIn) "10" else null, if (builtIn) "22" else null
+                    if (names.isEmpty()) "classes.txt" else "ONNX metadata", if (builtIn) "10" else null, if (o.provider == "NNAPI") "21" else if (builtIn) "22" else null
                 ))
-                return Engine(session, w, h, labels, details)
+                return Engine(session, w, h, labels, "Backend: ${o.provider} threads=${o.cpuThreads}\n$report$details").also {
+                    if (o.gpu) it.gpu = GpuRunner(app, o.provider) else if (o.pipeline) it.pinHd(env)
+                }
             } catch (e: Throwable) {
                 session.close()
                 throw e
@@ -70,9 +109,10 @@ internal class FrameBuffer(val w: Int, val h: Int) {
     private val matrix = Matrix()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     val pixels = IntArray(w * h)
+    private val planar = FloatArray(3*w*h)
     val tensor = ByteBuffer.allocateDirect(w * h * 12).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-    fun prepare(image: ImageProxy, vw: Int, vh: Int, mirror: Boolean, fishing: Boolean): FrameTransform {
+    fun prepare(image: ImageProxy, vw: Int, vh: Int, mirror: Boolean, fishing: Boolean, gpu: Boolean = false): FrameTransform {
         val crop = image.cropRect
         val rotation = image.imageInfo.rotationDegrees
         val sw = if (rotation % 180 == 0) crop.width() else crop.height()
@@ -95,14 +135,10 @@ internal class FrameBuffer(val w: Int, val h: Int) {
         } finally { canvas.restore(); source.recycle() }
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         if (!fishing) {
-            val n = pixels.size
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                tensor.put(i, (p shr 16 and 255) / 255f)
-                tensor.put(i+n, (p shr 8 and 255) / 255f)
-                tensor.put(i+2*n, (p and 255) / 255f)
-            }
-            tensor.rewind()
+            if (gpu) packNhwc(pixels, planar) else packRgb(pixels, planar)
+            tensor.clear()
+            tensor.put(planar)
+            tensor.flip()
         }
         val map = PreviewGeometry.centerCropMapping(sw, sh, vw, vh)
         return FrameTransform(w, h, sw, sh, vw, vh, scale, dx, dy, map.scale, map.scaleY, map.offsetX, map.offsetY)

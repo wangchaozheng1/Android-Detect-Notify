@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <application android:allowBackup="false" android:label="自选识别提醒" android:theme="@android:style/Theme.Material.NoActionBar">
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <receiver android:name=".SmsResultReceiver" android:exported="false" />
         <service android:name=".MonitorService" android:foregroundServiceType="camera" android:exported="false" android:stopWithTask="true" />
         <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true" android:screenOrientation="portrait">

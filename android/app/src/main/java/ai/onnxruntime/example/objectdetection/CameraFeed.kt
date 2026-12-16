@@ -1,6 +1,9 @@
 package ai.onnxruntime.example.objectdetection
 
 import androidx.camera.core.*
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import kotlinx.coroutines.asExecutor
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -49,11 +52,17 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
     var size by remember { mutableStateOf(IntSize.Zero) }
     AndroidView({ view }, modifier.onSizeChanged { size = it })
     if (size.width == 0 || size.height == 0) return
-    DisposableEffect(view, owner, size, preferFront, rate) {
+    DisposableEffect(view, owner, size, preferFront, rate, options.hd) {
         val main = ContextCompat.getMainExecutor(context)
         val future = ProcessCameraProvider.getInstance(context)
-        val preview = Preview.Builder().setTargetFrameRate(android.util.Range(rate, rate)).build()
+        val hd = ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(ResolutionStrategy(android.util.Size(1920, 1080),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
+        val preview = Preview.Builder().setTargetFrameRate(android.util.Range(rate, rate))
+            .apply { if (options.hd) setResolutionSelector(hd) }.build()
         val analysis = ImageAnalysis.Builder()
+            .apply { if (options.hd) setResolutionSelector(hd) }
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
         var provider: ProcessCameraProvider? = null
@@ -84,6 +93,7 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
                 val group = UseCaseGroup.Builder().setViewPort(requireNotNull(view.viewPort))
                     .addUseCase(preview).addUseCase(analysis).build()
                 val camera = cameras.bindToLifecycle(owner, selector, group)
+                vm.log("FPS ranges ${camera.cameraInfo.supportedFrameRateRanges}")
                 vm.log("Camera ${camera.cameraInfo.lensFacing} · Preview ${preview.resolutionInfo?.resolution} · Analysis ${analysis.resolutionInfo?.resolution}")
             } catch (e: Exception) {
                 vm.error("相机启动失败", e)
