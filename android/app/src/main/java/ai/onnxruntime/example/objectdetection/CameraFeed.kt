@@ -16,6 +16,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
+@androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
 @Composable
 internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modifier) {
     val context = LocalContext.current
@@ -57,12 +58,11 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
         val future = ProcessCameraProvider.getInstance(context)
         val hd = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-            .setResolutionStrategy(ResolutionStrategy(android.util.Size(1920, 1080),
+            .setResolutionStrategy(ResolutionStrategy(if (options.eco && !options.hd) android.util.Size(640, 360) else android.util.Size(1920, 1080),
                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
-        val preview = Preview.Builder().setTargetFrameRate(android.util.Range(rate, rate))
-            .apply { if (options.hd) setResolutionSelector(hd) }.build()
+        var boundPreview: Preview? = null
         val analysis = ImageAnalysis.Builder()
-            .apply { if (options.hd) setResolutionSelector(hd) }
+            .apply { if (options.hd || options.eco) setResolutionSelector(hd) }
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
         var provider: ProcessCameraProvider? = null
@@ -86,7 +86,20 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
                 val front = if (preferFront) cameras.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
                     else !cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val ranges = selector.filter(cameras.availableCameraInfos).first().supportedFrameRateRanges
+                val requested = android.util.Range(rate, rate)
+                val target = if (options.eco) ranges.filter { it.lower == it.upper && it.upper in 5..30 }
+                    .minByOrNull { kotlin.math.abs(it.upper-rate) } ?: requested else requested
+                val builder = Preview.Builder().setTargetFrameRate(target)
+                if (options.hd || options.eco) builder.setResolutionSelector(hd)
+                if (options.eco && target in ranges) {
+                    androidx.camera.camera2.interop.Camera2Interop.Extender(builder)
+                        .setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, target)
+                }
+                val preview = builder.build()
+                boundPreview = preview
                 preview.setSurfaceProvider(view.surfaceProvider)
+                vm.log("Camera FPS request $rate · selected $target")
                 analysis.setAnalyzer(kotlinx.coroutines.Dispatchers.Default.asExecutor()) { image ->
                     if (disposed.get()) image.close() else vm.analyze(image, size.width, size.height, front)
                 }
@@ -102,7 +115,7 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
         onDispose {
             disposed.set(true)
             analysis.clearAnalyzer()
-            provider?.unbind(preview, analysis)
+            boundPreview?.let { provider?.unbind(it, analysis) }
             vm.stopPreview()
         }
     }

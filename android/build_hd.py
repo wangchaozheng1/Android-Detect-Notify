@@ -6,10 +6,8 @@ import onnxruntime as ort
 from onnxruntime.transformers.float16 import convert_float_to_float16
 
 
-def export():
-    assets = Path(__file__).resolve().parent / "app/src/main/assets"
-    source = assets / "yolov8n.onnx"
-    model = convert_float_to_float16(onnx.load(source), keep_io_types=True)
+def mixed(model):
+    model = convert_float_to_float16(model, keep_io_types=True)
     # The converter can append input casts after their consumers.
     graph = model.graph
     pending = list(graph.node)
@@ -23,6 +21,13 @@ def export():
         ready.update(k for node in batch for k in node.output)
         pending = [n for n in pending if n not in batch]
     onnx.checker.check_model(model)
+    return model
+
+
+def export():
+    assets = Path(__file__).resolve().parent / "app/src/main/assets"
+    source = assets / "yolov8n.onnx"
+    model = mixed(onnx.load(source))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 3
     sessions = [ort.InferenceSession(content, options, providers=["CPUExecutionProvider"])

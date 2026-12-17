@@ -10,13 +10,14 @@ android {
         applicationId = "ai.onnxruntime.example.objectdetection"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 9
+        versionName = "1.8"
     }
     buildFeatures { compose = true }
-    if (providers.gradleProperty("parallelDebug").orNull == "true") {
+    val lab = providers.gradleProperty("motionLab").orNull == "true"
+    if (lab || providers.gradleProperty("parallelDebug").orNull == "true") {
         buildTypes.getByName("debug") {
-            applicationIdSuffix = ".preview"
+            applicationIdSuffix = if (lab) ".motionlab" else ".preview"
         }
     }
     androidResources { noCompress += listOf("onnx", "ort", "tflite") }

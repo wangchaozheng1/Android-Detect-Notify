@@ -14,7 +14,8 @@ class PowerModeTest {
     @Test fun ecoLimitsWorkWithoutReplacingModel() {
         val o = Options(file = "user-123-test.ort", threads = 5, eco = true)
         assertEquals(1, o.cpuThreads)
-        assertEquals(15, o.cameraRate)
+        assertEquals(10, o.cameraRate)
+        assertEquals(15, o.copy(ecoRate=15).cameraRate)
         assertTrue(o.intervalNs > 100000000L)
         val restored = o.copy(eco = false)
         assertEquals(5, restored.cpuThreads)

@@ -9,7 +9,7 @@ import kotlin.math.abs
 internal object ModelConverter {
     fun convert(app: Application, env: OrtEnvironment, o: Options, active: Engine, ort: Boolean): File {
         require(o.file.endsWith(".onnx", true)) { "请选择 ONNX 源文件" }
-        val bytes = if (o.file in presets) app.assets.open(o.file).use { it.readBytes() }
+        val bytes = if (isBundled(o.file)) app.assets.open(o.file).use { it.readBytes() }
             else File(app.filesDir, o.file).readBytes()
         val ext = if (ort) "ort" else "onnx"
         val base = o.file.removePrefix("user-").substringAfter('-').dropLast(5).takeLast(40)

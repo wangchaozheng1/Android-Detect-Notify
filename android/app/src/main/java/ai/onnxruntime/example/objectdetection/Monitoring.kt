@@ -3,21 +3,30 @@ package ai.onnxruntime.example.objectdetection
 import kotlin.math.*
 
 internal data class Options(
-    val file: String = "swift.onnx", val threshold: Int = 40, val front: Boolean = true,
+    val file: String = "yolov8n.onnx", val threshold: Int = 40, val front: Boolean = true,
     val fishing: Boolean = false, val sensitivity: Int = 4, val target: String = "person",
     val armed: Boolean = false, val vibrate: Boolean = true, val popup: Boolean = true,
     val remote: Boolean = false, val hook: String = "", val cooldown: Int = 30,
     val sms: Boolean = false, val simId: Int = -1, val recipient: String = "",
     val minimum: Int = 1, val confirm: Int = 3, val zone: Int = 100, val focus: Boolean = false,
-    val backend: String = "CPU", val hd: Boolean = false,
+    val backend: String = "GPU", val hd: Boolean = true,
+    val ecoRate: Int = 10, val scene: String = "", val alertNames: Map<String, String> = emptyMap(),
     val threads: Int = 3, val eco: Boolean = false, val background: Boolean = false
 ) {
-    val provider get() = if (!eco && file == "yolov8n.onnx" && (backend == "XNNPACK" || backend == "NNAPI" || backend == "GPU" || backend == "GPU32")) backend else "CPU"
+    val smallGpuModel get() = !fishing && eco && file == "swift.onnx"
+    val gpuAsset get() = if (smallGpuModel) "gpu_swift.tflite" else "gpu640.tflite"
+    val provider get() = if (smallGpuModel && backend == "GPU") "GPU"
+        else if (!fishing && !eco && file == "yolov8n.onnx" && (backend == "XNNPACK" || backend == "NNAPI" || backend == "GPU" || backend == "GPU32")) backend else "CPU"
     val gpu get() = provider == "GPU" || provider == "GPU32"
-    val pipeline get() = !eco && !fishing && (file == "hd640.onnx" || provider == "NNAPI" || gpu)
+    val stageSize get() = when(file) {
+        "opt-chess.onnx" -> 416
+        "opt-road.onnx" -> 320
+        else -> 640
+    }
+    val pipeline get() = !eco && !fishing && (file in specialties || file == "hd640.onnx" || provider == "NNAPI" || gpu)
     val cpuThreads get() = if (eco) 1 else threads
-    val cameraRate get() = if (eco) 15 else 30
-    val intervalNs get() = if (eco) 110_000_000L else 0L
+    val cameraRate get() = if (eco) (if (ecoRate == 15) 15 else 10) else 30
+    val intervalNs get() = if (eco) 1_650_000_000L / cameraRate else 0L
 }
 
 internal fun validHook(value: String) =

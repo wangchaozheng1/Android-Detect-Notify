@@ -10,11 +10,12 @@ internal object GpuDecoder {
         val boxes = mutableListOf<DetectionBox>()
         for (scale in 0..2) {
             val stride = 8 shl scale
-            val side = 640 / stride
+            val cols = config.inputWidth / stride
+            val rows = config.inputHeight / stride
             val distances = heads[2 * scale]
             val scores = heads[2 * scale + 1]
             var index = 0
-            for (anchor in 0 until side * side) {
+            for (anchor in 0 until cols * rows) {
                 val end = index + 80
                 var best = -1
                 var logit = minLogit
@@ -39,7 +40,7 @@ internal object GpuDecoder {
                 val b = distance(distances, base + 48)
                 if (!(l + t + r + b).isFinite()) continue
                 boxes.add(DetectionBox(
-                    (anchor % side + .5f + (r-l)*.5f)*stride, (anchor / side + .5f + (b-t)*.5f)*stride,
+                    (anchor % cols + .5f + (r-l)*.5f)*stride, (anchor / cols + .5f + (b-t)*.5f)*stride,
                     (l+r)*stride, (t+b)*stride, 1f / (1f + exp(-logit)), best % 80))
             }
         }

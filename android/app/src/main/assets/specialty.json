@@ -1,0 +1,249 @@
+[
+  {
+    "file": "opt-fish.onnx",
+    "precision": "FP16",
+    "size": 5339105,
+    "sha256": "a2ac07d6b8c8d46c54b1b6f7d608a695aa28288b345c7c36a9584a4c7229af64",
+    "max_score_delta": 0.0001576244831085205,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "original": "dn-fish.onnx"
+  },
+  {
+    "file": "opt-freight.onnx",
+    "precision": "FP16",
+    "size": 5357484,
+    "sha256": "53e2ee3bfe7a465b92dda67f5ba5d0300205fd98b55a0f92fe0e4acdceed8326",
+    "max_score_delta": 4.029273986816406e-05,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      9,
+      8400
+    ],
+    "original": "dn-freight.onnx"
+  },
+  {
+    "file": "opt-chess.onnx",
+    "precision": "FP16",
+    "size": 5291044,
+    "sha256": "0291a8632c19beda945b7fd7eda111ffd064d38e07a6786a856f535ba6c3dad0",
+    "max_score_delta": 0.004304796457290649,
+    "input": [
+      1,
+      3,
+      416,
+      416
+    ],
+    "output": [
+      1,
+      16,
+      3549
+    ],
+    "original": "dn-chess.onnx"
+  },
+  {
+    "file": "opt-fashion.onnx",
+    "precision": "FP16",
+    "size": 6174815,
+    "sha256": "8ef768fe534b7032f2349b1485a489c68a7af2d039a0c66023fb50001be0afa5",
+    "max_score_delta": 0.00126609206199646,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      17,
+      8400
+    ],
+    "original": "dn-fashion.onnx"
+  },
+  {
+    "file": "opt-litter.onnx",
+    "precision": "FP16",
+    "size": 5385674,
+    "sha256": "ae643ff253c12ff6f77d76af8a51078b38e8838a1cf322667b4f33ea9857217d",
+    "max_score_delta": 8.344650268554688e-07,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "original": "dn-litter.onnx"
+  },
+  {
+    "file": "opt-damage.onnx",
+    "precision": "FP16",
+    "size": 5361585,
+    "sha256": "11c574f31ca47b456f2add072e4b1a26190ae01f550597ec4280bc3077b98223",
+    "max_score_delta": 0.0005594193935394287,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      18,
+      8400
+    ],
+    "original": "dn-damage.onnx"
+  },
+  {
+    "file": "opt-road.onnx",
+    "precision": "FP16",
+    "size": 5293568,
+    "sha256": "58e9a1047c41b487da38017c0bafb94303cfaf48674a6f472fc68a6ef3b1d338",
+    "max_score_delta": 0.0008337497711181641,
+    "input": [
+      1,
+      3,
+      320,
+      320
+    ],
+    "output": [
+      1,
+      6,
+      2100
+    ],
+    "original": "dn-road.onnx"
+  },
+  {
+    "file": "opt-text.onnx",
+    "precision": "FP16",
+    "size": 5356297,
+    "sha256": "3987abdc92264dd5f53c69ab6fae7fb84675968547db8a47cb77ba855598de61",
+    "max_score_delta": 0.0024764835834503174,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "original": "dn-text.onnx"
+  },
+  {
+    "file": "opt-forest.onnx",
+    "precision": "FP16",
+    "size": 6171962,
+    "sha256": "c625c953884b9c1cb460adef91d4070affea9a71ec39c19bd81c3807d3bfc4da",
+    "max_score_delta": 0.0007334351539611816,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      10,
+      8400
+    ],
+    "original": "dn-forest.onnx"
+  },
+  {
+    "file": "opt-pcb.onnx",
+    "precision": "FP16",
+    "size": 18961305,
+    "sha256": "28905e8cd441a36c3fd0dc88d36315f71802f201cd0f5b9c0c79a8ef833e5a25",
+    "max_score_delta": 3.635883331298828e-06,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      10,
+      8400
+    ],
+    "original": "dn-pcb.onnx"
+  },
+  {
+    "file": "opt-apron.onnx",
+    "precision": "FP16",
+    "size": 18964442,
+    "sha256": "c777194a7309b88d7c1e6c7c84480a3627ecb89057844a7658a23bde6d25a273",
+    "max_score_delta": 0.00023132562637329102,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      14,
+      8400
+    ],
+    "original": "dn-apron.onnx"
+  },
+  {
+    "file": "opt-pallet.onnx",
+    "precision": "FP16",
+    "size": 5355730,
+    "sha256": "303284ff9a1b22f6108c89a24405dc6470f3480af1f3eec5a0bdaf553ce5462f",
+    "max_score_delta": 0.000780642032623291,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      5,
+      8400
+    ],
+    "original": "dn-pallet.onnx"
+  },
+  {
+    "file": "opt-gesture.onnx",
+    "precision": "FP16",
+    "size": 19040478,
+    "sha256": "1ef889fb743c32835a4229f40341b7b8470e1f610f9dae97bb40fe612e78d30f",
+    "max_score_delta": 6.583333015441895e-05,
+    "input": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output": [
+      1,
+      34,
+      8400
+    ],
+    "original": "dn-gesture.onnx"
+  }
+]

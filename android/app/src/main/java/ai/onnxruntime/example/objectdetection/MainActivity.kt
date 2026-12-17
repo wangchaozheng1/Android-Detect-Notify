@@ -77,12 +77,12 @@ class MainActivity : ComponentActivity() {
                     val modelState by vm.state.collectAsStateWithLifecycle()
                     AlertDialog(onDismissRequest = { incoming = null },
                         title = { Text("导入外部模型") },
-                        text = { Text("仅导入可信的 .onnx 或 .ort 文件，最大 64 MiB。验证成功后启用模型并关闭原提醒。") },
+                        text = { Text("仅导入可信的 .onnx 或 .ort 文件，最大 64 MiB。自动读取类别并优化 ONNX，加载后关闭原提醒。") },
                         confirmButton = { TextButton({
                             incoming = null
                             vm.applyOptions(vm.state.value.options, incomingUri)
                             nav.navigate("settings") { popUpTo("camera") }
-                        }, enabled = !modelState.loading) { Text("导入并验证") } },
+                        }, enabled = !modelState.loading) { Text("导入并优化") } },
                         dismissButton = { TextButton({ incoming = null }) { Text("取消") } })
                 }
                 Scaffold(
@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         AlertBanner()
+                        PowerTrial(vm)
                     }
                 }
             }
@@ -175,6 +176,8 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
         if (!o.eco) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    var controls by remember { mutableStateOf(false) }
+    if (controls) MotionPanel(vm.motion, state) { controls = false }
     var hudHeight by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         if (allowed) {
@@ -198,7 +201,8 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
         }
         Row(Modifier.fillMaxWidth().onSizeChanged { hudHeight = it.height }.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f).background(panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
-                Text(if (o.fishing) "浮漂监测" else "${if (o.gpu) o.provider else presets[o.file]?.substringBefore(' ') ?: "自定义"} · ${state.boxes.size} 个目标", Modifier.tag("objects"), color = mint)
+                Text(o.sceneTitle, Modifier.tag("current_scene"), color = mint, maxLines = 1)
+                if (!o.fishing) Text("${o.provider} · ${state.boxes.size} 个目标", Modifier.tag("objects"), style = MaterialTheme.typography.bodySmall)
                 Text("预览 %.1f   ${if (o.fishing) "跟踪" else "推理"} %.1f FPS".format(Locale.US, state.previewFps, state.fps),
                     Modifier.tag("fps"), style = MaterialTheme.typography.bodySmall)
                 Text(if (o.eco) "低功耗 · %.1f ms".format(state.timing.totalMs) else "总计 %.1f ms · 估计跳帧 %d".format(state.timing.totalMs, state.dropped),
@@ -206,6 +210,10 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
             }
             Column(horizontalAlignment = Alignment.End) {
                 FilledTonalButton(details, Modifier.tag("settings")) { Text("设置") }
+                if (allowed) FilledTonalButton({ vm.flipCamera() }, Modifier.tag("flip_camera"), enabled = !state.loading) {
+                    Text(if (o.front) "切后置" else "切前置")
+                }
+                FilledTonalButton({ controls = true }, Modifier.tag("motion_panel"), enabled = !state.loading) { Text("外设") }
                 if (o.armed && !state.loading) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text("停提醒") }
                 if (o.fishing && state.mark != null) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text("重选漂") }
             }
@@ -213,7 +221,7 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
         val hint = when {
             state.status.isNotBlank() -> state.status
             allowed && o.fishing -> state.drift?.text ?: "固定手机，点选浮漂尖端"
-            allowed && o.armed -> "${if (o.background) "后台已启用" else "提醒中"} · ${o.target} ${state.matches}/${o.minimum}  ${state.delivery}"
+            allowed && o.armed -> "${if (o.background) "后台已启用" else "提醒中"} · ${o.reportName} ${state.matches}/${o.minimum}  ${state.delivery}"
             allowed && o.background -> "后台监测已开启 · 提醒已停"
             else -> ""
         }

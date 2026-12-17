@@ -44,10 +44,18 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
         title = { Text("放弃未保存的修改？") },
         confirmButton = { TextButton({ o = s.options; vm.draft = null; confirmExit = false; back() }) { Text("放弃修改") } },
         dismissButton = { TextButton({ confirmExit = false }) { Text("继续编辑") } })
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(if (s.conversion.isNotBlank()) 4 else 0) }
     var smsReady by remember(s.options) { mutableStateOf(!s.options.sms) }
+    LaunchedEffect(s.options, page, o.sms) {
+        if (page != 2 && o.sms) {
+            val lines = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SmsAlerts.lines(context) }
+            smsReady = SmsAlerts.permitted(context, android.Manifest.permission.SEND_SMS) &&
+                SmsAlerts.permitted(context, android.Manifest.permission.READ_PHONE_STATE) && smsRouteError(o, lines) == null
+        }
+    }
     var saving by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val context = androidx.compose.ui.platform.LocalContext.current
     var noticeError by remember { mutableStateOf("") }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         noticeError = if (granted) "" else "请在系统设置中允许通知，再保存监测设置"
@@ -84,85 +92,101 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
         }
         if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (s.issue.isNotBlank()) Text(s.issue, color = MaterialTheme.colorScheme.error, maxLines = 3)
+        val sections = listOf("场景", "检测", "提醒", "相机", "模型库")
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            sections.forEachIndexed { index, title ->
+                val active = page == index
+                Surface(onClick = { page = index }, modifier = Modifier.weight(1f).tag("section_$index"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                        Text(title, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+        key(page) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Section("快速开始") {
+            if (page == 0) Section("快速开始") {
                 QuickStart(o, s.loading) { o = it; query = ""; noticeError = "" }
             }
-            Section("相机与模式") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(!o.fishing, { o = o.copy(fishing = false) }, { Text("目标检测") }, Modifier.tag("detect"))
-                    FilterChip(o.fishing, { o = o.copy(fishing = true) }, { Text("钓鱼看漂") }, Modifier.tag("fish"))
-                }
+            if (page == 3) Section("相机与后台") {
+                Text(if (o.front) "当前前置 · 可在预览页一键切换" else "当前后置 · 可在预览页一键切换")
                 Toggle("高清采集 · 请求 1080p", o.hd, "hd") { o = o.copy(hd = it) }
-                Text("实际相机尺寸见运行记录。模型输入尺寸保持不变。", style = MaterialTheme.typography.bodySmall)
-                Toggle("前置摄像头", o.front, "front") { o = o.copy(front = it) }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(!o.eco, { o = o.copy(eco = false) }, { Text("性能") }, Modifier.tag("performance"))
-                    FilterChip(o.eco, { o = o.copy(eco = true) }, { Text("低功耗") }, Modifier.tag("eco"))
+                Text(if (o.eco) "低功耗 · 请求 ${o.cameraRate} FPS，允许息屏" else "请求 30 FPS · 实际分辨率见运行记录")
+                if (o.eco) {
+                    Text("低功耗相机帧率")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (rate in listOf(10, 15)) FilterChip(o.cameraRate == rate,
+                            { o = o.copy(ecoRate = rate) }, { Text("$rate FPS") }, Modifier.tag("camera_$rate"))
+                    }
+                    Text("关闭高清后优先 640×360。按设备支持选择相近帧率，实际速度见预览页。", style = MaterialTheme.typography.bodySmall)
                 }
-                Text(if (o.eco) "请求 15 FPS 预览，约 7.5 次分析/秒，单线程，允许息屏。"
-                    else "请求 30 FPS 预览，逐帧分析，预览时保持亮屏。", style = MaterialTheme.typography.bodySmall)
                 Toggle("后台持续监测", o.background, "background") { o = o.copy(background = it) }
-                Text("开启后进入设置或返回桌面仍会监测，退出任务或点常驻通知中的停止按钮可结束后台监测。", style = MaterialTheme.typography.bodySmall)
+                Text("开启后进入设置或返回桌面仍会监测，点击常驻通知中的停止按钮可结束。", style = MaterialTheme.typography.bodySmall)
             }
-            if (!o.fishing) Text("下方快捷选项会关闭目标提醒、短信和飞书。保存后可重新启用。", style = MaterialTheme.typography.bodySmall)
-            if (!o.fishing) Button({
-                o = o.copy(file = "yolov8n.onnx", threads = 4, hd = true, eco = false, backend = "GPU",
-                    armed = false, sms = false, remote = false, focus = false)
-                query = ""
-            }, Modifier.fillMaxWidth().tag("gpu_boost"), enabled = !s.loading) { Text("一键 GPU 加速 · 1080p / 640²") }
-            if (!o.fishing) OutlinedButton({
-                o = o.copy(file = "hd640.onnx", threads = 5, hd = true, eco = false, backend = "CPU",
-                    armed = false, sms = false, remote = false, focus = false)
-                query = ""
-            }, Modifier.fillMaxWidth().tag("hd_boost"), enabled = !s.loading) { Text("CPU 高清加速 · 1080p / 640² / 5 线程") }
-            if (o.fishing) Section("浮漂跟踪") {
-                Text("固定手机，返回预览点选漂尖。监测持续下沉、上顶或消失，波浪和晃动可能误报。")
+            if (page == 1 && o.fishing) Section("浮漂跟踪") {
+                Text("固定手机并点选漂尖。波浪和晃动可能引起误报。")
                 Text("位移阈值 · 画面高度的 ${o.sensitivity}%")
                 Slider(o.sensitivity.toFloat(), { o = o.copy(sensitivity = it.toInt()) }, Modifier.tag("sense"), valueRange = 1f..12f, steps = 10)
-            } else Section("检测模型") {
-                for (file in presets.keys + s.files) {
-                    val title = presets[file] ?: file.substringAfter('-').substringAfter('-')
-                    Row(Modifier.fillMaxWidth().clickable { if (file != o.file) { o = o.copy(file = file, threads = if (file == "hd640.onnx") 5 else o.threads, armed = false, remote = false, sms = false, focus = false); query = "" } }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(file == o.file, null, Modifier.tag(file))
-                        Text(title, Modifier.padding(start = 12.dp))
-                    }
-                }
-                if (o.file != s.options.file) Text("请先保存并加载模型，再重新选择提醒目标。")
-                Text("高清加速保留 640×640 输入，半精度可能影响临界目标。精细档保留原始权重。", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton({ picker.launch(arrayOf("*/*")) }, Modifier.tag("import"), enabled = !s.loading && o == s.options) {
-                    Text("从文件导入 ONNX / ORT")
-                }
-                Text("先保存修改再导入。仅选可信的单文件 raw YOLO，NCHW，动态边长默认 640，≤64 MiB。切换后重新选择提醒类别。", style = MaterialTheme.typography.bodySmall)
-                Text("本机模型转换", color = MaterialTheme.colorScheme.primary)
-                val ready = !s.loading && o == s.options
-                val canConvert = ready && o.file.endsWith(".onnx", true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ vm.convert(false) }, Modifier.tag("convert_onnx"), enabled = canConvert) { Text("优化 ONNX") }
-                    OutlinedButton({ vm.convert(true) }, Modifier.tag("convert_ort"), enabled = canConvert) { Text("转 ORT") }
-                }
-                Text("对当前已保存的模型进行图优化。转换成功后在列表中选择并保存，原文件保留。", style = MaterialTheme.typography.bodySmall)
-                if (s.conversion.isNotEmpty()) Text(s.conversion, Modifier.tag("conversion_result"))
-                TextButton({ export.launch(o.file) }, Modifier.tag("export"), enabled = ready) { Text("导出当前模型到文件") }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("置信度 ${o.threshold}%", Modifier.weight(1f))
-                    TextButton({ o = o.copy(threshold = 40, threads = 3, backend = "CPU") }, Modifier.tag("reset_detect")) { Text("恢复检测参数") }
-                }
-                Slider(o.threshold.toFloat(), { o = o.copy(threshold = it.toInt()) }, Modifier.tag("threshold"), valueRange = 10f..95f, steps = 16)
-                if (!o.eco && o.file == "yolov8n.onnx") {
-                    Text("精细档推理引擎")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (name in listOf("CPU", "XNNPACK", "NNAPI", "GPU", "GPU32")) {
-                            FilterChip(o.backend == name, { o = o.copy(backend = name) }, { Text(name) }, Modifier.tag("engine_$name"))
+            }
+            if (page == 1 && !o.fishing) Section("检测 · ${o.sceneTitle}") {
+                if (o.file in presets) {
+                    tiers.forEachIndexed { index, title ->
+                        Row(Modifier.fillMaxWidth().tag("tier_$index").clickable { o = o.profile(index) }
+                            .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(o.tier == index, null)
+                            Text(title, Modifier.padding(start = 12.dp))
                         }
                     }
-                    Text("GPU 默认允许半精度，GPU32 优先精度。NNAPI 可能仅使用系统参考实现。试跑失败切回 CPU。", style = MaterialTheme.typography.bodySmall)
+                    Text(when (o.tier) {
+                        0 -> "128×256 · 相机请求 ${o.cameraRate} FPS，约每两帧检测一次。可在相机页调节。"
+                        1 -> "640 × 640 · 优先实时检测，默认使用 GPU。"
+                        else -> "640 × 640 · 优先保留计算精度，适合检查临界目标。"
+                    }, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("当前场景使用专用权重。切换到通用检测可选择三档。")
+                    Toggle("低功耗运行", o.eco, "eco") { o = o.copy(eco = it) }
                 }
-                Text("CPU 线程 · ${o.cpuThreads}")
-                if (!o.eco) Slider(o.threads.toFloat(), { o = o.copy(threads = it.toInt()) }, Modifier.tag("threads"), valueRange = 1f..8f, steps = 6)
+                EnginePicker(o) { o = it }
+                HorizontalDivider()
+                Text("置信度 ${o.threshold}%")
+                Slider(o.threshold.toFloat(), { o = o.copy(threshold = it.toInt()) }, Modifier.tag("threshold"), valueRange = 10f..95f, steps = 16)
+                TextButton({ o = o.copy(threshold = 40, threads = 3) }, Modifier.tag("reset_detect")) { Text("恢复默认阈值和线程数") }
             }
-            Section("提醒") {
+            if (page == 4) Section("导入与管理") {
+                Text("当前 · ${o.sceneTitle}")
+                Text("选择单个 ONNX → 自动读取类别 → 优化并试运行。成功后启用并关闭原提醒，源文件不变。")
+                Text("支持 ≤64 MiB 的 Float32 NCHW raw YOLO。优先读内嵌 names，无需类别文件。缺少名称时按输出推断 COCO 或按编号显示，请核对后再设置提醒。", style = MaterialTheme.typography.bodySmall)
+                val ready = !s.loading && o == s.options
+                if (!ready && !s.loading) Text("先保存或撤销当前设置，再导入或导出。")
+                Button({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().tag("import"), enabled = ready) {
+                    Text(if (s.loading) "处理中…" else "导入 ONNX / ORT")
+                }
+                if (s.conversion.isNotEmpty()) Text(s.conversion, Modifier.tag("conversion_result"))
+                if (s.files.isNotEmpty()) {
+                    Text("我的模型 · ${s.files.size}")
+                    Text("名称末尾的 -opt 表示以前生成的优化副本。", style = MaterialTheme.typography.bodySmall)
+                    s.files.forEach { file ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            if (file != o.file) { o = o.selectFile(file); query = "" }
+                        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(o.file == file, null)
+                            Text(file.substringAfter('-').substringAfter('-'), Modifier.padding(start = 10.dp))
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("导出与转换")
+                TextButton({ export.launch(o.file) }, Modifier.tag("export"), enabled = ready) { Text("导出当前模型到文件") }
+                if (o.file.endsWith(".onnx", true)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({ vm.convert(false) }, Modifier.tag("convert_onnx"), enabled = ready) { Text("另存优化副本") }
+                        OutlinedButton({ vm.convert(true) }, Modifier.tag("convert_ort"), enabled = ready) { Text("另存 ORT") }
+                    }
+                }
+            }
+            if (page == 2) Section("监测提醒 · ${o.sceneTitle}") {
                 if (o.file == s.options.file || o.file in presets || o.fishing)
                     Toggle("启用监测提醒", o.armed, "armed") { o = o.copy(armed = it) }
                 else Text("保存加载新模型后可设置提醒")
@@ -172,15 +196,31 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                             remember { context.resources.openRawResource(R.raw.classes).bufferedReader().use { it.readLines().filter(String::isNotBlank) } }
                         } else s.labels
                         val results = remember(labels, query) { searchLabels(labels, query) }
-                        Text("指定目标 · ${o.target}  ·  ${results.size}/${labels.size}")
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().tag("search"), singleLine = true, label = { Text("搜英文或常用中文，如 猫") },
-                            trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }, Modifier.tag("clear_search")) { Text("清除") } })
-                        if (results.isEmpty()) Text("没有匹配项，请清除搜索或检查模型类别")
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            results.forEach { item ->
-                                FilterChip(item == o.target, { o = o.copy(target = item) }, { Text(item) }, Modifier.tag("label_$item"))
+                        Text("模型类别 → 通报名称 · ${results.size}/${labels.size}")
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().tag("search"), singleLine = true,
+                            label = { Text("搜索模型类别") }, trailingIcon = {
+                                if (query.isNotEmpty()) TextButton({ query = "" }) { Text("清除") }
+                            })
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f).heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
+                                if (results.isEmpty()) Text("没有匹配项")
+                                results.forEach { item ->
+                                    FilterChip(item == o.target, {
+                                        o = o.copy(target = item, scene = if (item == o.target) o.scene else "")
+                                    }, { Text(item) }, Modifier.tag("label_$item"))
+                                }
+                            }
+                            Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(o.target, color = MaterialTheme.colorScheme.primary)
+                                OutlinedTextField(o.alertNames[o.nameKey].orEmpty(), { o = o.renameTarget(it) },
+                                    Modifier.fillMaxWidth().tag("report_name"), label = { Text("通报名称") },
+                                    placeholder = { Text(if (o.target == "person") "例如 人" else o.target) }, singleLine = true)
+                                Text("检测到 ${o.reportName} × 1", Modifier.tag("report_preview"), style = MaterialTheme.typography.bodySmall)
+                                if (o.target == "person") TextButton({ o = o.renameTarget("人") }, Modifier.tag("alias_person")) { Text("使用「人」") }
+                                if (o.nameKey in o.alertNames) TextButton({ o = o.renameTarget("") }) { Text("恢复原名") }
                             }
                         }
+                        Text("名称用于横幅、飞书、短信和提醒记录，不影响识别。", style = MaterialTheme.typography.bodySmall)
                         Toggle("只画出选中区域的目标", o.focus, "focus") { o = o.copy(focus = it) }
                         Text("中央监测范围 · 宽高各 ${o.zone}%（以目标中心为准）")
                         Slider(o.zone.toFloat(), { o = o.copy(zone = it.toInt()) }, Modifier.tag("zone"), valueRange = 30f..100f, steps = 6)
@@ -221,6 +261,7 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
             }
             Spacer(Modifier.height(4.dp))
         }
+        }
         val problem = o.problem(smsReady)
         if (problem != null) Text(problem, Modifier.tag("save_reason"), color = MaterialTheme.colorScheme.error)
         Button({
@@ -241,4 +282,33 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
             Text(if (s.loading) "处理中…" else if (o == s.options) "返回监测" else "保存并返回监测")
         }
     }
+}
+
+
+@Composable
+private fun EnginePicker(o: Options, update: (Options) -> Unit) {
+    var expanded by remember(o.eco) { mutableStateOf(false) }
+    val selectable = o.smallGpuModel || o.file in listOf("hd640.onnx", "yolov8n.onnx") && !o.eco
+    val chosen = o.provider
+    Box {
+        OutlinedButton({ expanded = !expanded }, Modifier.fillMaxWidth().tag("engines")) {
+            Text("推理引擎 · $chosen  " + if (expanded) "▴" else "▾")
+        }
+    }
+    if (expanded) {
+        if (selectable) {
+            Text("按推荐顺序排列 · 引擎决定由哪种处理器运行模型", style = MaterialTheme.typography.bodySmall)
+            engines.filterKeys { !o.smallGpuModel || it == "GPU" || it == "CPU" }.forEach { (name, info) ->
+                Column(Modifier.fillMaxWidth().tag("engine_$name").clickable { update(o.engineChoice(name)); expanded = true }
+                    .padding(vertical = 6.dp)) {
+                    Text(if (name == chosen) "✓ $name" else name, color = if (name == chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    if (name == chosen) Text(if (o.smallGpuModel && name == "CPU") "单线程运行相同小模型，可与 GPU 对比。" else info, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        } else Text("当前模型使用 CPU。通用检测的均衡和高准确率档支持 GPU。")
+        if (!o.gpu && !o.eco && chosen != "NNAPI") {
+            Text("CPU 线程 · ${o.cpuThreads}")
+            Slider(o.threads.toFloat(), { update(o.copy(threads = it.toInt())) }, Modifier.tag("threads"), valueRange = 1f..8f, steps = 6)
+        }
+    } else if (selectable) Text(if (o.smallGpuModel && chosen == "CPU") "单线程运行相同小模型" else engines.getValue(chosen), style = MaterialTheme.typography.bodySmall)
 }

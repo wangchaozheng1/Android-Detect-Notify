@@ -8,11 +8,21 @@ import javax.net.ssl.HttpsURLConnection
 
 internal class Preferences(private val app: Application) {
     private val prefs = app.getSharedPreferences("monitor", 0)
-    fun read() = Options(
+    fun read(): Options {
+        val stored = prefs.getString("file", null) ?: "yolov8n.onnx"
+        val backend = if (!prefs.contains("ecoRate") && stored == "swift.onnx" && prefs.getBoolean("eco", false)) "GPU"
+            else prefs.getString("backend", null) ?: "GPU"
+        val migrate = !prefs.contains("ui17") && stored in presets && !prefs.getBoolean("eco", false) &&
+            !prefs.getBoolean("fishing", false) && backend == "CPU"
+        val names = runCatching { JSONObject(prefs.getString("alertNames", "{}") ?: "{}") }.getOrNull()
+        return Options(
+        ecoRate = prefs.getInt("ecoRate", 10),
+        scene = prefs.getString("scene", null).orEmpty(),
+        alertNames = names?.keys()?.asSequence()?.associateWith { names.optString(it) }.orEmpty(),
         sms = prefs.getBoolean("sms", false),
         simId = prefs.getInt("simId", -1),
         recipient = prefs.getString("recipient", null).orEmpty(),
-        file = prefs.getString("file", null) ?: "swift.onnx",
+        file = if (migrate) "yolov8n.onnx" else stored,
         threshold = prefs.getInt("threshold", 40),
         front = prefs.getBoolean("front", true),
         fishing = prefs.getBoolean("fishing", false),
@@ -30,12 +40,14 @@ internal class Preferences(private val app: Application) {
         confirm = prefs.getInt("confirm", 3).coerceIn(1, 10),
         zone = prefs.getInt("zone", 100).coerceIn(30, 100),
         focus = prefs.getBoolean("focus", false),
-        backend = prefs.getString("backend", "CPU") ?: "CPU",
-        hd = prefs.getBoolean("hd", false),
+        backend = if (migrate) "GPU" else backend,
+        hd = prefs.getBoolean("hd", true),
         threads = prefs.getInt("threads", 3).coerceIn(1, 8)
-    )
+        )
+    }
     fun save(o: Options) {
-        prefs.edit().putBoolean("sms", o.sms).putInt("simId", o.simId)
+        prefs.edit().putInt("ecoRate", o.ecoRate).putBoolean("ui17", true).putString("scene", o.scene)
+            .putString("alertNames", JSONObject(o.alertNames).toString()).putBoolean("sms", o.sms).putInt("simId", o.simId)
             .putString("recipient", o.recipient).putBoolean("eco", o.eco).putBoolean("background", o.background).putString("file", o.file).putInt("threshold", o.threshold)
             .putBoolean("front", o.front).putBoolean("fishing", o.fishing)
             .putInt("sense", o.sensitivity).putString("target", o.target)

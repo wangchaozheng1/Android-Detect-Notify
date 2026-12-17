@@ -39,6 +39,18 @@ class GpuTest {
         }
     }
 
+    @Test fun tallInputLastAnchor() {
+        val heads = Array(6) { i ->
+            val n = (16 shr (i/2)) * (32 shr (i/2))
+            if (i%2 == 0) FloatArray(n*64) else FloatArray(n*80) { -12f }
+        }
+        heads[1][heads[1].lastIndex] = 1f
+        val box = GpuDecoder.decode(heads,YoloPostProcessor.Config(128,256,80,.5f,.45f)).single()
+        assertEquals(124f,box.centerX,.001f)
+        assertEquals(252f,box.centerY,.001f)
+        assertEquals(79,box.classIndex)
+    }
+
     @Test fun delegatesOnlyApplyToBuiltInFineModel() {
         for (name in listOf("NNAPI","GPU","GPU32")) {
             val o = Options(file = "yolov8n.onnx", backend = name)

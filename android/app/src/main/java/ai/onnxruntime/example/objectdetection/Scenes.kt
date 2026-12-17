@@ -5,8 +5,8 @@ internal data class Scene(
     val threshold: Int, val cooldown: Int, val zone: Int = 100,
     val count: Int = 1, val frames: Int = 3, val eco: Boolean = false, val fine: Boolean = false
 ) {
-    fun apply(old: Options) = old.copy(
-        file = if (fine) "yolov8n.onnx" else "swift.onnx", target = target,
+    fun apply(old: Options) = old.profile(if (eco) 0 else if (fine) 2 else 1).copy(
+        scene = title, target = target,
         fishing = false, armed = true, popup = true, vibrate = true,
         background = false, sms = false, remote = false, focus = true,
         minimum = count, confirm = frames, threshold = threshold, cooldown = cooldown, zone = zone, eco = eco
@@ -25,7 +25,7 @@ internal val scenes = listOf(
     Scene("行李转盘", "suitcase", "对准行李出口，不能区分物主。", 45, 15, 60, fine = true),
     Scene("桌面手机", "cell phone", "让手机完整入画，避免屏幕强反光。", 40, 30, 70, fine = true),
     Scene("牧场牛群", "cow", "同时出现三头牛才提示，不累计过往数量。", 45, 60, count = 3, eco = true),
-    Scene("池塘来船", "boat", "固定岸边镜头，远处小船优先精细档。", 40, 45, fine = true)
+    Scene("池塘来船", "boat", "固定岸边镜头，远处小船优先高准确率档。", 40, 45, fine = true)
 )
 
 private val aliases = mapOf("person" to "人访客", "cat" to "猫", "dog" to "狗", "bird" to "鸟",

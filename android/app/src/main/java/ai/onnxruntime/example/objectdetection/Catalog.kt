@@ -5,6 +5,7 @@ internal data class Specialty(
     val name: String, val file: String, val tip: String, val source: String, val revision: String,
     val license: String, val size: String, val classes: Int, val sha: String
 ) {
+    val bundled get() = file.replaceFirst("dn-", "opt-")
     val url get() = "$projectUrl/releases/download/models-v1/$file"
     val origin get() = "https://huggingface.co/$source/tree/$revision"
 }

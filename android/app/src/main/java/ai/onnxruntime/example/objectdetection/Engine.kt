@@ -11,6 +11,9 @@ import java.security.MessageDigest
 
 internal val presets = linkedMapOf("swift.onnx" to "极速 128×256", "lite.onnx" to "轻量 96×192", "hd640.onnx" to "高清加速 640×640 · FP16", "yolov8n.onnx" to "精细 640×640 · FP32")
 
+internal val specialties = catalog.associateBy { it.bundled }
+internal fun isBundled(file: String) = file in presets || file in specialties
+
 internal class Engine(val session: OrtSession, val width: Int, val height: Int,
     val labels: List<String>, val details: String) : AutoCloseable {
     // Pin only the known fixed-shape bundled HD output. ORT leaves pinned tensor ownership to us.
@@ -19,9 +22,11 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
     private var pinned: OnnxTensor? = null
     var output: java.nio.FloatBuffer? = null
         private set
-    fun pinHd(env: OrtEnvironment) {
-        val values = ByteBuffer.allocateDirect(84 * 8400 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        pinned = OnnxTensor.createTensor(env, values, longArrayOf(1, 84, 8400))
+    fun pinHd(env: OrtEnvironment, dims: LongArray) {
+        val count = dims.fold(1L) { n, v -> n*v }
+        require(count in 1..5_000_000L)
+        val values = ByteBuffer.allocateDirect(count.toInt() * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        pinned = OnnxTensor.createTensor(env, values, dims)
         output = values
     }
     fun run(input: OnnxTensor): OrtSession.Result {
@@ -36,7 +41,7 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
     companion object {
         fun load(app: Application, env: OrtEnvironment, o: Options): Engine {
             val asset = if (o.provider == "NNAPI") "nnapi640.onnx" else o.file
-            val bytes = if (o.file in presets) app.assets.open(asset).use { it.readBytes() }
+            val bytes = if (isBundled(o.file)) app.assets.open(asset).use { it.readBytes() }
                 else File(app.filesDir, o.file).readBytes()
             val session = OrtSession.SessionOptions().use {
                 it.setIntraOpNumThreads(if (o.provider == "XNNPACK") 1 else o.cpuThreads)
@@ -54,11 +59,18 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                     }
                 }
                 it.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                env.createSession(bytes, it)
+                try {
+                    env.createSession(bytes, it)
+                } catch (e: OrtException) {
+                    if (o.file !in specialties || e.message?.contains("Failed to find kernel") != true) throw e
+                    // Keep portable graph rewrites but skip ARM layout transforms on unsupported kernels.
+                    it.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.EXTENDED_OPT)
+                    env.createSession(bytes, it)
+                }
             }
             try {
                 val report = when {
-                    o.gpu -> "实际推理 gpu640.tflite · RGB NHWC 640×640 · 三尺度检测头\n源模型与标签\n"
+                    o.gpu -> "实际推理 ${o.gpuAsset} · RGB NHWC ${if (o.eco) "128×256" else "640×640"} · 三尺度检测头\n源模型与标签\n"
                     o.provider == "NNAPI" -> NnapiProbe.verify(env, session) + "\n"
                     else -> ""
                 }
@@ -68,8 +80,10 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 require(input.type == OnnxJavaType.FLOAT && dims.size == 4 && dims[0] in listOf(1L, -1L) &&
                     dims[1] == 3L && dims.drop(2).all { it == -1L || it in 32L..1280L }) { "需要 Float32 RGB NCHW 输入" }
                 val names = ModelClassMetadataParser.fromMetadata(session.metadata.customMetadata)
-                val labels = names.ifEmpty {
-                    app.resources.openRawResource(R.raw.classes).bufferedReader().useLines { rows -> rows.filter(String::isNotBlank).toList() }
+                specialties[o.file]?.let { item ->
+                    require(names.size == item.classes && session.metadata.customMetadata["source_sha256"] == item.sha) {
+                        "专项模型标签或来源不匹配"
+                    }
                 }
                 val w = if (dims[3] < 0) 640 else dims[3].toInt()
                 val h = if (dims[2] < 0) 640 else dims[2].toInt()
@@ -81,6 +95,10 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                         session.run(mapOf(name to tensor)).use { (it[0] as OnnxTensor).info.shape }
                     }
                 } else output.shape
+                val labels = names.ifEmpty {
+                    val coco = app.resources.openRawResource(R.raw.classes).bufferedReader().useLines { rows -> rows.filter(String::isNotBlank).toList() }
+                    unnamedLabels(shape, coco)
+                }
                 require(output.type == OnnxJavaType.FLOAT && shape.size == 3 && shape[0] == 1L &&
                     shape.drop(1).all { it in 1L..100000L } && shape.drop(1).any { it.toInt() in labels.size+4..labels.size+5 }) {
                     "需要 raw YOLO 输出和匹配的 names 标签，缺省按 COCO 80 类解析"
@@ -90,10 +108,10 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                     asset, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
                     env.version, session.inputInfo.map { "${it.key} ${it.value.info}" },
                     session.outputInfo.map { "${it.key} ${it.value.info}" }, "$w×$h", labels.size,
-                    if (names.isEmpty()) "classes.txt" else "ONNX metadata", if (builtIn) "10" else null, if (o.provider == "NNAPI") "21" else if (builtIn) "22" else null
+                    if (names.isEmpty()) "按输出推断 · 请核对类别" else "ONNX metadata", if (builtIn) "10" else null, if (o.provider == "NNAPI") "21" else if (builtIn) "22" else null
                 ))
                 return Engine(session, w, h, labels, "Backend: ${o.provider} threads=${o.cpuThreads}\n$report$details").also {
-                    if (o.gpu) it.gpu = GpuRunner(app, o.provider) else if (o.pipeline) it.pinHd(env)
+                    if (o.gpu) it.gpu = GpuRunner(app, o.provider, w, h, o.gpuAsset) else if (o.pipeline) it.pinHd(env, shape)
                 }
             } catch (e: Throwable) {
                 session.close()

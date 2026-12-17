@@ -9,7 +9,9 @@ from onnx import numpy_helper
 import tflite as t
 
 assets = Path(__file__).resolve().parent / "app/src/main/assets"
-g = onnx.shape_inference.infer_shapes(onnx.load(assets / "yolov8n.onnx")).graph
+import sys
+eco = "--eco" in sys.argv
+g = onnx.shape_inference.infer_shapes(onnx.load(assets / ("swift.onnx" if eco else "yolov8n.onnx"))).graph
 weights = {x.name: numpy_helper.to_array(x) for x in g.initializer}
 shapes = {v.name: [d.dim_value for d in v.type.tensor_type.shape.dim]
           for v in [*g.input, *g.value_info]}
@@ -128,5 +130,5 @@ graph = table("SubGraph", Tensors=offsets(tensors), Inputs=ints([source]), Outpu
 model = table("Model", Version=3, OperatorCodes=offsets(list(codes.values())),
               Subgraphs=offsets([graph]), Buffers=offsets(buffers))
 b.Finish(model, file_identifier=b"TFL3")
-(assets / "gpu640.tflite").write_bytes(b.Output())
+(assets / ("gpu_swift.tflite" if eco else "gpu640.tflite")).write_bytes(b.Output())
 print(len(ops), "operators")
