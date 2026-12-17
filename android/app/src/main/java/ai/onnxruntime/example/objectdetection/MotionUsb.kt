@@ -20,23 +20,23 @@ internal object MotionUsb {
     }
 
     fun open(manager: UsbManager, device: UsbDevice): MotionPort {
-        check(manager.hasPermission(device)) { "未授权" }
+        check(manager.hasPermission(device)) { tr(R.string.ui_access_denied) }
         val face = requireNotNull(device.motionInterface())
         fun endpoint(direction: Int) = (0 until face.endpointCount).map { face.getEndpoint(it) }.single {
             it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == direction && it.maxPacketSize >= 64
         }
         val input = endpoint(UsbConstants.USB_DIR_IN)
         val output = endpoint(UsbConstants.USB_DIR_OUT)
-        val link = requireNotNull(manager.openDevice(device)) { "无法打开模块" }
-        try { check(link.claimInterface(face, false)) { "接口被占用" } }
+        val link = requireNotNull(manager.openDevice(device)) { tr(R.string.ui_cannot_open_module) }
+        try { check(link.claimInterface(face, false)) { tr(R.string.ui_interface_busy) } }
         catch (e: Exception) { link.close(); throw e }
         return object : MotionPort {
             override fun exchange(request: String): String {
                 val bytes = request.toByteArray(Charsets.US_ASCII)
-                check(link.bulkTransfer(output, bytes, bytes.size, 150) == bytes.size) { "发送失败" }
+                check(link.bulkTransfer(output, bytes, bytes.size, 150) == bytes.size) { tr(R.string.ui_send_failed) }
                 val ack = ByteArray(64)
                 val count = link.bulkTransfer(input, ack, ack.size, 200)
-                check(count > 0) { "应答超时" }
+                check(count > 0) { tr(R.string.ui_response_timed_out) }
                 return String(ack, 0, count, Charsets.US_ASCII)
             }
             override fun close() {

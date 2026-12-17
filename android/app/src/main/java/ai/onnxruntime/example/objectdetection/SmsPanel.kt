@@ -51,27 +51,27 @@ internal fun SmsPanel(o: Options, update: (Options) -> Unit, ready: (Boolean) ->
     val error = smsRouteError(o, lines)
     LaunchedEffect(o.sms, access, error) { ready(!o.sms || (access && error == null)) }
 
-    Toggle("短信提醒", o.sms, "sms") { enabled ->
+    Toggle(tr(R.string.ui_sms_alerts), o.sms, "sms") { enabled ->
         if (enabled) pending = true else update(o.copy(sms = false))
     }
     if (pending) AlertDialog(
         onDismissRequest = { pending = false },
-        title = { Text("启用自动短信提醒？") },
-        text = { Text("需要读取 SIM 卡信息和发送短信权限。保存后，每次触发提醒会用指定卡发送一条短信，可能产生费用。请核对发信卡和收件号码。") },
+        title = { Text(tr(R.string.ui_enable_automatic_sms)) },
+        text = { Text(tr(R.string.ui_requires_sim_access_and_sms_permission)) },
         confirmButton = { TextButton({
             pending = false
             ready(false)
             update(o.copy(sms = true))
             requestAccess()
-        }) { Text("继续设置") } },
-        dismissButton = { TextButton({ pending = false }) { Text("取消") } }
+        }) { Text(tr(R.string.ui_continue)) } },
+        dismissButton = { TextButton({ pending = false }) { Text(tr(R.string.ui_cancel)) } }
     )
     if (o.sms) {
         if (!access || lines.isEmpty()) {
-            Text(if (denied) "权限未开启，请在应用权限中允许电话和短信。" else "需要电话和短信权限及可用 SIM 卡。")
-            TextButton({ requestAccess(); refresh++ }) { Text("授权并刷新卡槽") }
+            Text(if (denied) tr(R.string.ui_allow_phone_and_sms_in_app) else tr(R.string.ui_requires_phone_and_sms_permissions_and))
+            TextButton({ requestAccess(); refresh++ }) { Text(tr(R.string.ui_grant_access_and_refresh_sims)) }
         }
-        Text("发信卡", color = MaterialTheme.colorScheme.primary)
+        Text(tr(R.string.ui_sending_sim), color = MaterialTheme.colorScheme.primary)
         for (line in lines) {
             FilterChip(o.simId == line.id, {
                 val other = lines.singleOrNull { it.id != line.id }
@@ -79,14 +79,14 @@ internal fun SmsPanel(o: Options, update: (Options) -> Unit, ready: (Boolean) ->
                 update(o.copy(simId = line.id, recipient = if (wasSim || o.recipient.isBlank()) other?.phone.orEmpty() else o.recipient))
             }, { Text(line.title) }, Modifier.tag("send_sim_${line.slot + 1}"))
         }
-        Text("优先选择可识别的 189 号码。号码未知时请按卡槽核对。", style = MaterialTheme.typography.bodySmall)
+        Text(tr(R.string.ui_prefers_a_recognized_189_number_check), style = MaterialTheme.typography.bodySmall)
         for (line in lines.filter { it.id != o.simId && it.phone.isNotEmpty() }) {
-            TextButton({ update(o.copy(recipient = line.phone)) }) { Text("收件人用 SIM ${line.slot + 1} · ${maskNumber(line.phone)}") }
+            TextButton({ update(o.copy(recipient = line.phone)) }) { Text(tr(R.string.ui_use_sim_as_recipient, line.slot + 1, maskNumber(line.phone))) }
         }
         OutlinedTextField(o.recipient, { if (it.length <= 22) update(o.copy(recipient = it)) },
-            Modifier.fillMaxWidth().tag("sms_destination"), label = { Text("收件手机号") },
+            Modifier.fillMaxWidth().tag("sms_destination"), label = { Text(tr(R.string.ui_recipient_mobile_number)) },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            isError = error != null, supportingText = { Text(error ?: "保存后自动发送，短信按运营商资费计费") })
+            isError = error != null, supportingText = { Text(error ?: tr(R.string.ui_automatic_after_saving_carrier_sms_rates)) })
         if (status.isNotBlank()) Text(status, Modifier.tag("sms_status"))
     }
 }

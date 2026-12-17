@@ -17,7 +17,7 @@ internal object NnapiProbe {
                     val raw = result[0] as OnnxTensor
                     check(raw.info.shape.contentEquals(longArrayOf(1, 84, 8400)))
                     val data = raw.floatBuffer
-                    while (data.hasRemaining()) check(data.get().isFinite()) { "NNAPI 返回非有限数值" }
+                    while (data.hasRemaining()) check(data.get().isFinite()) { tr(R.string.ui_non_finite_nnapi_result) }
                 }
             }
         } finally {
@@ -33,7 +33,7 @@ internal object NnapiProbe {
             }
         }
         val delegated = counts.entries.filter { it.key.contains("nnapi", ignoreCase = true) }.sumOf { it.value }
-        check(delegated > 0) { "未检测到 NNAPI 执行记录 $counts" }
-        return "NNAPI 试跑 · $counts"
+        check(delegated > 0) { tr(R.string.ui_no_nnapi_execution_recorded, counts) }
+        return tr(R.string.ui_nnapi_trial, counts)
     }
 }

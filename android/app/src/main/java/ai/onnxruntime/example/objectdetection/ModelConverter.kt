@@ -8,7 +8,7 @@ import kotlin.math.abs
 
 internal object ModelConverter {
     fun convert(app: Application, env: OrtEnvironment, o: Options, active: Engine, ort: Boolean): File {
-        require(o.file.endsWith(".onnx", true)) { "请选择 ONNX 源文件" }
+        require(o.file.endsWith(".onnx", true)) { tr(R.string.ui_choose_the_source_onnx_file) }
         val bytes = if (isBundled(o.file)) app.assets.open(o.file).use { it.readBytes() }
             else File(app.filesDir, o.file).readBytes()
         val ext = if (ort) "ort" else "onnx"
@@ -22,7 +22,7 @@ internal object ModelConverter {
                 if (ort) opt.addConfigEntry("session.save_model_format", "ORT")
                 env.createSession(bytes, opt).close()
             }
-            require(file.length() in 1..67108864L) { "导出为空或超过 64 MiB" }
+            require(file.length() in 1..67108864L) { tr(R.string.ui_export_is_empty_or_exceeds_64) }
             Engine.load(app, env, o.copy(file = file.name)).use { test ->
                 require(active.width == test.width && active.height == test.height && active.labels == test.labels)
                 val input = FloatBuffer.wrap(FloatArray(3 * test.width * test.height) { (it % 255) / 255f })
@@ -37,7 +37,7 @@ internal object ModelConverter {
                     while (a.hasRemaining()) {
                         val x = a.get()
                         val y = b.get()
-                        require(x.isFinite() && y.isFinite() && abs(x-y) <= .002f + .001f * abs(x)) { "试运行输出不一致" }
+                        require(x.isFinite() && y.isFinite() && abs(x-y) <= .002f + .001f * abs(x)) { tr(R.string.ui_test_outputs_differ) }
                     }
                 }
             }

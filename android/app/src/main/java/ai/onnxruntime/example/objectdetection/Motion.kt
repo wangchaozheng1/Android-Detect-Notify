@@ -33,7 +33,7 @@ internal class MotionSession(private val port: MotionPort) : AutoCloseable {
     private var ready = false
     private fun send(command: String) {
         val id = ++sequence
-        check(port.exchange("DN1 $id $command\n") == "DN1 $id OK\n") { "外设未正确应答" }
+        check(port.exchange("DN1 $id $command\n") == "DN1 $id OK\n") { tr(R.string.ui_invalid_accessory_response) }
     }
     fun connect() {
         send("HELLO")
@@ -55,7 +55,7 @@ internal class SimPort : MotionPort {
     override fun close() {}
 }
 
-internal data class MotionState(val status: String = "未连接", val connected: Boolean = false,
+internal data class MotionState(val status: String = tr(R.string.ui_disconnected), val connected: Boolean = false,
     val busy: Boolean = false, val armed: Boolean = false, val usb: Boolean = false)
 
 internal class MotionController : AutoCloseable {
@@ -80,19 +80,19 @@ internal class MotionController : AutoCloseable {
     }
     private fun failure(id: Long, e: Exception) {
         release()
-        publish(id, MotionState("通信中断 · ${e.message?.take(60)}，请检查外设已停机"))
+        publish(id, MotionState(tr(R.string.ui_connection_lost_check_that_the_motor, e.message?.take(60))))
     }
     @Synchronized fun connect(usb: Boolean, open: () -> MotionPort) {
         if (closed || flow.value.busy || flow.value.connected) return
         val id = ++epoch
-        flow.value = MotionState("握手中", busy = true, usb = usb)
+        flow.value = MotionState(tr(R.string.ui_connecting), busy = true, usb = usb)
         executor.execute {
             try {
                 if (!current(id)) return@execute
                 val link = MotionSession(open())
                 session = link
                 link.connect()
-                publish(id, MotionState(if (usb) "USB 握手成功" else "模拟器就绪", true, usb = usb))
+                publish(id, MotionState(if (usb) tr(R.string.ui_usb_connected) else tr(R.string.ui_simulator_ready), true, usb = usb))
             } catch (e: Exception) { failure(id, e) }
         }
     }
@@ -102,7 +102,7 @@ internal class MotionController : AutoCloseable {
         trigger = Trigger(frames.coerceIn(1,10))
         target = label
         next = pulse
-        flow.value = s.copy(armed = true, status = "等待连续命中 · 仅执行一次")
+        flow.value = s.copy(armed = true, status = tr(R.string.ui_waiting_for_consecutive_hits_one_action))
     }
     @Synchronized fun observe(o: Options, boxes: List<OverlayDetection>, labels: List<String>, w: Int, h: Int, bite: Boolean) {
         if (trigger == null) return
@@ -122,7 +122,7 @@ internal class MotionController : AutoCloseable {
         val s = flow.value
         if (!s.connected || s.busy || s.armed || closed) return
         val id = ++epoch
-        flow.value = s.copy(busy = true, status = "执行 ${pulse.command}")
+        flow.value = s.copy(busy = true, status = tr(R.string.ui_running, pulse.command))
         executor.execute {
             try {
                 if (!current(id)) return@execute
@@ -131,7 +131,7 @@ internal class MotionController : AutoCloseable {
                     try {
                         if (current(id)) {
                             requireNotNull(session).stop()
-                            publish(id, s.copy(status = "已停止 · ${pulse.command}"))
+                            publish(id, s.copy(status = tr(R.string.ui_stopped, pulse.command)))
                         }
                     } catch (e: Exception) { failure(id, e) }
                 }, pulse.ms.toLong(), TimeUnit.MILLISECONDS)
@@ -143,7 +143,7 @@ internal class MotionController : AutoCloseable {
         ++epoch
         trigger = null
         next = null
-        flow.value = MotionState("已解除联动 · 请确认外设停机")
+        flow.value = MotionState(tr(R.string.ui_disarmed_check_that_the_motor_has))
         executor.execute { release() }
     }
     @Synchronized override fun close() {

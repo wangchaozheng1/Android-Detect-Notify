@@ -84,10 +84,10 @@ internal class FloatTracker {
         if (reference == null) {
             val pixels = IntArray(35) { rgb[(y + it / 5 - 3) * w + x + it % 5 - 2] }
             if (pixels.maxOf { distance(it, pixels[0]) } < 60)
-                return Drift(mark.y, "对比度低，请点选漂尖与水面交界处")
+                return Drift(mark.y, tr(R.string.ui_low_contrast_tap_where_the_float))
             patch = pixels
             baseline = y
-            return Drift(mark.y, "已锁定漂尖")
+            return Drift(mark.y, tr(R.string.ui_float_locked))
         }
         var best = Int.MAX_VALUE
         var pos = baseline
@@ -102,15 +102,15 @@ internal class FloatTracker {
         if (best > 35 * 115) {
             moved = 0
             lost++
-            return Drift(mark.y, if (lost >= 8) "浮漂消失，疑似黑漂" else "寻找浮漂", lost >= 8)
+            return Drift(mark.y, if (lost >= 8) tr(R.string.ui_float_lost_possible_submersion) else tr(R.string.ui_looking_for_float), lost >= 8)
         }
         lost = 0
         val dy = pos - baseline
         moved = if (abs(dy) * 100 >= percent * h) moved + 1 else 0
         val text = when {
-            moved < 3 -> "监测中 · 位移 ${dy * 100 / h}%"
-            dy > 0 -> "浮漂下沉，疑似咬钩"
-            else -> "浮漂上顶，疑似咬钩"
+            moved < 3 -> tr(R.string.ui_tracking_shift, dy * 100 / h)
+            dy > 0 -> tr(R.string.ui_float_dipped_possible_bite)
+            else -> tr(R.string.ui_float_rose_possible_bite)
         }
         return Drift(pos.toFloat() / h, text, moved >= 3)
     }

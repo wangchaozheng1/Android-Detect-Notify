@@ -42,11 +42,11 @@ internal class GpuRunner(app: Application, backend: String, private val width: I
                 inputs[0] = ByteBuffer.allocateDirect(width*height*12).order(ByteOrder.nativeOrder())
                 invoke()
                 check(heads.all { row -> row.all { it.isFinite() } } &&
-                    regression.all { row -> (0 until row.limit()).all { row.get(it).isFinite() } }) { "GPU 试跑结果异常" }
+                    regression.all { row -> (0 until row.limit()).all { row.get(it).isFinite() } }) { tr(R.string.ui_invalid_gpu_test_result) }
             }).get()
         } catch (e: LinkageError) {
             close()
-            throw IllegalStateException("GPU 动态库不可用", e)
+            throw IllegalStateException(tr(R.string.ui_gpu_library_unavailable), e)
         } catch (e: Exception) {
             close()
             throw IllegalStateException(e.cause?.message ?: e.message, e)

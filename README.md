@@ -1,12 +1,18 @@
 # 自选识别提醒 · Android Detect & Notify
 
-[**⬇ 直接下载 Android 安装包（v1.8）**](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/download/v1.8/DetectNotify.apk) · [版本说明与 SHA-256](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/tag/v1.8)
+[简体中文](README.md) · [English](README.en.md) · [Русский](README.ru.md)
+
+[**⬇ 直接下载 Android 安装包（v1.9）**](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/download/v1.9/DetectNotify.apk) · [版本说明与 SHA-256](https://github.com/wangchaozheng1/Android-Detect-Notify/releases/tag/v1.9)
 
 **手机识别什么、识别后通知谁，都由你选。** 从内置模型选择类别，或导入自己的 ONNX 模型。镜头前出现指定目标，或水面的漂尖突然下沉，你可以在本机看到提醒，也可以让另一台手机通过飞书群或短信收到消息。
 
 ![Android 7+](https://img.shields.io/badge/Android-7.0%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-1.22.0-1673B1) ![Compose](https://img.shields.io/badge/Compose-Material_3-135849)
 
 [快速体验](#快速体验) · [飞书机器人](#飞书电脑端配置) · [双卡短信](#双卡短信与顶部横幅) · [导入和转换](#本地模型工具) · [编译 APK](#从源码构建) · [模拟器](#没有手机也能调试)
+
+## v1.9 · 切换界面语言
+
+打开 **设置 → 语言**，选择 **跟随系统 / 简体中文 / English / Русский**。选择立即生效，重启后保留。系统语言不在支持范围时显示英语。模型原始类别、你填写的通报名称和已有记录保留原文。想把 `person` 通报为「访客」，可在「提醒」页修改通报名称。短信仍限中国大陆手机号。
 
 **想长时间守候？** 选择「检测 → 低功耗极速」，在「相机」页选 10 FPS。需要快速响应时用默认的「均衡」。
 
@@ -160,7 +166,7 @@ adb version
 .\verify-apk.ps1
 ```
 
-首次需联网下载 Gradle 和依赖，缓存完整后可加 `--offline`。构建产物为 `android\app\build\outputs\apk\debug\app-debug.apk`。校验脚本核对四份模型的 SHA-256、未压缩打包状态及 arm64-v8a 的 ONNX Runtime 和 JNI 库。
+首次需联网下载 Gradle 和依赖，缓存完整后可加 `--offline`。构建产物为 `android\app\build\outputs\apk\debug\app-debug.apk`。校验脚本核对 20 份模型的 SHA-256、未压缩打包状态及 arm64-v8a 的 ONNX Runtime 和 JNI 库。
 
 ### 没有手机也能调试
 

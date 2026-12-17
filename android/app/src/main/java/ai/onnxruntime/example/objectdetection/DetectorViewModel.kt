@@ -18,7 +18,7 @@ import java.util.Locale
 
 internal data class CameraState(
     val options: Options = Options(), val files: List<String> = emptyList(),
-    val status: String = "正在加载模型…", val loading: Boolean = true, val issue: String = "",
+    val status: String = tr(R.string.ui_loading_model), val loading: Boolean = true, val issue: String = "",
     val model: String = "", val labels: List<String> = emptyList(),
     val matches: Int = 0, val events: List<String> = emptyList(),
     val boxes: List<OverlayDetection> = emptyList(), val timing: FrameTiming = FrameTiming(0.0),
@@ -76,12 +76,12 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                     var o = settings
                     var importStatus = ""
                     if (uri != null) {
-                        require(uri.scheme == "content") { "需要系统文件授权" }
+                        require(uri.scheme == "content") { tr(R.string.ui_grant_file_access_in_the_system) }
                         val name = app.contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
                             if (it.moveToFirst()) it.getString(0) else null
                         } ?: uri.lastPathSegment.orEmpty()
-                        require(name.endsWith(".onnx", true) || name.endsWith(".ort", true)) { "请选择 .onnx 或 .ort 文件" }
-                        val safe = name.replace(Regex("[^A-Za-z0-9_.一-龥-]"), "_").takeLast(52)
+                        require(name.endsWith(".onnx", true) || name.endsWith(".ort", true)) { tr(R.string.ui_choose_an_onnx_or_ort_file) }
+                        val safe = name.replace(Regex("[^\\p{L}\\p{N}_.-]"), "_").takeLast(52)
                         val file = File(app.filesDir, "user-${System.currentTimeMillis()}-$safe")
                         imported = file
                         requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
@@ -92,7 +92,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                                     val n = input.read(chunk)
                                     if (n < 0) break
                                     total += n
-                                    require(total <= 64 * 1024 * 1024) { "模型超过 64 MiB" }
+                                    require(total <= 64 * 1024 * 1024) { tr(R.string.ui_model_exceeds_64_mib) }
                                     out.write(chunk, 0, n)
                                 }
                             }
@@ -105,13 +105,13 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                             .joinToString("") { "%02x".format(it) }
                         val known = catalog.firstOrNull { it.sha == digest }
                         val expected = catalog.firstOrNull { imported!!.name.endsWith("-" + it.file, ignoreCase = true) }
-                        require(expected == null || known == expected) { "专区模型校验失败，请重新下载" }
-                        if (known != null) log("校验通过 · ${known.name} · ${known.source}")
+                        require(expected == null || known == expected) { tr(R.string.ui_model_verification_failed_download_it_again) }
+                        if (known != null) log(tr(R.string.ui_verified, known.name, known.source))
                     }
                     val source = imported
                     if (source != null) {
                         importStatus = if (source.name.endsWith(".onnx", true)) {
-                            mutable.update { it.copy(status = "正在优化并比对输出…") }
+                            mutable.update { it.copy(status = tr(R.string.ui_optimizing_and_comparing_outputs)) }
                             Engine.load(app, env, o).use { original ->
                                 try {
                                     val optimized = ModelConverter.convert(app, env, o, original, false)
@@ -119,20 +119,20 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                                         // Both files live in private storage. Replace only the new import copy.
                                         android.system.Os.rename(optimized.path, source.path)
                                     } finally { optimized.delete() }
-                                    "ONNX 已优化，试运行输出校验通过"
+                                    tr(R.string.ui_onnx_optimized_and_test_output_verified)
                                 } catch (e: Exception) {
-                                    log("自动优化未完成 · ${e.message?.take(100)}")
-                                    "优化未通过，保留原模型"
+                                    log(tr(R.string.ui_optimization_incomplete, e.message?.take(100)))
+                                    tr(R.string.ui_optimization_failed_keeping_the_original)
                                 }
                             }
-                        } else "已加载 ORT，无需再次转换"
+                        } else tr(R.string.ui_ort_loaded_no_conversion_needed)
                     }
                     val changed = engine == null || o.file != old.file || o.cpuThreads != old.cpuThreads || o.provider != old.provider
                     val active = if (!changed) requireNotNull(engine) else try {
                         Engine.load(app, env, o)
                     } catch (e: Exception) {
                         if (o.provider == "CPU") throw e
-                        log("${o.provider} 初始化失败，切回 CPU · ${e.message?.take(140)}")
+                        log(tr(R.string.ui_failed_to_start_using_cpu, o.provider, e.message?.take(140)))
                         o = o.copy(backend = "CPU")
                         Engine.load(app, env, o)
                     }
@@ -147,7 +147,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                     if (o.target !in active.labels) o = o.copy(target = active.labels.first(), armed = false)
                     if (source != null) {
                         importStatus += if (ModelClassMetadataParser.fromMetadata(active.session.metadata.customMetadata).isEmpty())
-                            " · 缺少 names，按输出推断，请核对类别" else " · 已读取 ${active.labels.size} 个类别"
+                            tr(R.string.ui_no_names_metadata_check_inferred_classes) else tr(R.string.ui_classes_loaded, active.labels.size)
                         log(importStatus)
                     }
                     draft = null
@@ -157,7 +157,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         files = files, loading = false, status = "", delivery = "", conversion = importStatus) }
                 } catch (e: Exception) {
                     imported?.delete()
-                    val message = "加载失败 · ${e.message?.take(200)}"
+                    val message = tr(R.string.ui_load_failed, e.message?.take(200))
                     mutable.update { it.copy(loading = false, issue = message, status = if (engine == null) message else "") }
                     log(message)
                 }
@@ -211,10 +211,10 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
             lock.withLock {
                 try {
                     val file = ModelConverter.convert(app, env, state.value.options, requireNotNull(engine), ort)
-                    log("转换与试运行通过 · ${file.name}")
-                    mutable.update { it.copy(files = listOf(file.name) + it.files, conversion = "已验证并加入列表 · ${file.name.substringAfter('-').substringAfter('-')}", loading = false) }
+                    log(tr(R.string.ui_conversion_and_test_passed, file.name))
+                    mutable.update { it.copy(files = listOf(file.name) + it.files, conversion = tr(R.string.ui_verified_and_added, file.name.substringAfter('-').substringAfter('-')), loading = false) }
                 } catch (e: Exception) {
-                    mutable.update { it.copy(loading = false, issue = "转换失败 · ${e.message?.take(160)}") }
+                    mutable.update { it.copy(loading = false, issue = tr(R.string.ui_conversion_failed, e.message?.take(160))) }
                 }
             }
         }
@@ -226,15 +226,15 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
             try {
                 val input = if (isBundled(file)) app.assets.open(file) else File(app.filesDir, file).inputStream()
                 input.use { source -> requireNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { source.copyTo(it) } }
-                mutable.update { it.copy(conversion = "已保存到所选位置") }
+                mutable.update { it.copy(conversion = tr(R.string.ui_saved_to_the_selected_location)) }
             } catch (e: Exception) {
-                mutable.update { it.copy(issue = "保存失败 · ${e.message}") }
+                mutable.update { it.copy(issue = tr(R.string.ui_save_failed, e.message)) }
             }
         }
     }
 
     private fun notify(o: Options, text: String, decision: AlertDecision) {
-        log("$text · ${if (inBackground) "后台" else "前台"}")
+        log("$text · " + (if (inBackground) tr(R.string.ui_background) else tr(R.string.ui_foreground)))
         val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(java.util.Date())
         mutable.update { it.copy(events = (listOf("$time  $text") + it.events).take(50)) }
         if (decision.sms) viewModelScope.launch(Dispatchers.IO) { SmsAlerts.send(app, o, text) }
@@ -242,12 +242,12 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
         if (o.popup) {
             Notices.banner(text)
             val posted = runCatching { Notices.alert(app, text) }.getOrDefault(false)
-            log(if (posted) "系统通知已提交" else "系统通知未开启或提交失败")
+            log(if (posted) tr(R.string.ui_notification_sent_to_android) else tr(R.string.ui_notifications_off_or_posting_failed))
         }
         if (o.vibrate) runCatching { prefs.vibrate() }
         if (o.remote && validHook(o.hook)) viewModelScope.launch(Dispatchers.IO) {
             val ok = runCatching { prefs.send(o.hook, text) }.getOrDefault(false)
-            val msg = if (ok) "飞书已接收" else "飞书发送失败，请检查地址与机器人安全设置"
+            val msg = if (ok) tr(R.string.ui_feishu_accepted_the_message) else tr(R.string.ui_feishu_failed_check_the_url_and)
             log(msg)
             mutable.update { it.copy(delivery = msg) }
         }
@@ -345,13 +345,13 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                     }
                     val decision = alerts.decide(o, hit, SystemClock.elapsedRealtime(), inBackground)
                     if (decision.standard || decision.sms)
-                        notify(o, drift?.text ?: "检测到 ${o.reportName} × $matches", decision)
+                        notify(o, drift?.text ?: tr(R.string.ui_detected, o.reportName, matches), decision)
                     mutable.update { if (generation.get() != token) it else it.copy(status = "", drift = drift,
                         matches = matches, boxes = boxes, fps = fps, dropped = skipped, timing = timing,
-                        stream = "分析 ${sensorWidth}×${sensorHeight} · 视口 $w×$h") }
+                        stream = tr(R.string.ui_analysis_view, sensorWidth, sensorHeight, w, h)) }
                 }
             } catch (e: Exception) {
-                if (token == generation.get()) error("分析失败", e)
+                if (token == generation.get()) error(tr(R.string.ui_analysis_failed), e)
             } finally {
                 staged?.let { hdSpare.compareAndSet(null, it) }
             }

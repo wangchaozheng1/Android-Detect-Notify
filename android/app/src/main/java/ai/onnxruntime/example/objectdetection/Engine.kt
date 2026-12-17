@@ -47,7 +47,7 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 it.setIntraOpNumThreads(if (o.provider == "XNNPACK") 1 else o.cpuThreads)
                 when (o.provider) {
                     "NNAPI" -> {
-                        require(android.os.Build.VERSION.SDK_INT >= 29) { "需要 Android 10 或更高版本" }
+                        require(android.os.Build.VERSION.SDK_INT >= 29) { tr(R.string.ui_requires_android_10_or_newer) }
                         it.enableProfiling(File(app.cacheDir, "probe-" + System.nanoTime()).absolutePath)
                         it.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_INFO)
                         it.addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16,
@@ -70,7 +70,7 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
             }
             try {
                 val report = when {
-                    o.gpu -> "实际推理 ${o.gpuAsset} · RGB NHWC ${if (o.eco) "128×256" else "640×640"} · 三尺度检测头\n源模型与标签\n"
+                    o.gpu -> tr(R.string.ui_runtime_rgb_nhwc_three_detection_scales, o.gpuAsset, if (o.eco) "128×256" else "640×640")
                     o.provider == "NNAPI" -> NnapiProbe.verify(env, session) + "\n"
                     else -> ""
                 }
@@ -78,16 +78,16 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 val output = session.outputInfo.values.single().info as TensorInfo
                 val dims = input.shape
                 require(input.type == OnnxJavaType.FLOAT && dims.size == 4 && dims[0] in listOf(1L, -1L) &&
-                    dims[1] == 3L && dims.drop(2).all { it == -1L || it in 32L..1280L }) { "需要 Float32 RGB NCHW 输入" }
+                    dims[1] == 3L && dims.drop(2).all { it == -1L || it in 32L..1280L }) { tr(R.string.ui_requires_float32_rgb_nchw_input) }
                 val names = ModelClassMetadataParser.fromMetadata(session.metadata.customMetadata)
                 specialties[o.file]?.let { item ->
                     require(names.size == item.classes && session.metadata.customMetadata["source_sha256"] == item.sha) {
-                        "专项模型标签或来源不匹配"
+                        tr(R.string.ui_model_labels_or_source_do_not)
                     }
                 }
                 val w = if (dims[3] < 0) 640 else dims[3].toInt()
                 val h = if (dims[2] < 0) 640 else dims[2].toInt()
-                require(output.type == OnnxJavaType.FLOAT && output.shape.size == 3) { "仅支持单输出 raw YOLO 目标检测" }
+                require(output.type == OnnxJavaType.FLOAT && output.shape.size == 3) { tr(R.string.ui_only_single_output_raw_yolo_detectors) }
                 val shape = if (dims.any { it < 0 } || output.shape.any { it < 0 }) {
                     val name = session.inputNames.single()
                     OnnxTensor.createTensor(env, java.nio.FloatBuffer.allocate(3*w*h),
@@ -101,14 +101,14 @@ internal class Engine(val session: OrtSession, val width: Int, val height: Int,
                 }
                 require(output.type == OnnxJavaType.FLOAT && shape.size == 3 && shape[0] == 1L &&
                     shape.drop(1).all { it in 1L..100000L } && shape.drop(1).any { it.toInt() in labels.size+4..labels.size+5 }) {
-                    "需要 raw YOLO 输出和匹配的 names 标签，缺省按 COCO 80 类解析"
+                    tr(R.string.ui_use_raw_yolo_with_matching_names)
                 }
                 val builtIn = o.file in presets
                 val details = ModelDetails.formatModel(ModelRuntimeDetails(
                     asset, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
                     env.version, session.inputInfo.map { "${it.key} ${it.value.info}" },
                     session.outputInfo.map { "${it.key} ${it.value.info}" }, "$w×$h", labels.size,
-                    if (names.isEmpty()) "按输出推断 · 请核对类别" else "ONNX metadata", if (builtIn) "10" else null, if (o.provider == "NNAPI") "21" else if (builtIn) "22" else null
+                    if (names.isEmpty()) tr(R.string.ui_inferred_from_output_check_classes) else "ONNX metadata", if (builtIn) "10" else null, if (o.provider == "NNAPI") "21" else if (builtIn) "22" else null
                 ))
                 return Engine(session, w, h, labels, "Backend: ${o.provider} threads=${o.cpuThreads}\n$report$details").also {
                     if (o.gpu) it.gpu = GpuRunner(app, o.provider, w, h, o.gpuAsset) else if (o.pipeline) it.pinHd(env, shape)

@@ -45,6 +45,8 @@ private val panel = Color(0xDE101923)
 internal fun Modifier.tag(value: String) = semantics { testTag = value }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Languages.localize(base))
+
     private var incoming by mutableStateOf<android.net.Uri?>(null)
 
     @Suppress("DEPRECATION")
@@ -64,7 +66,6 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Notices.prepare(this)
         if (savedInstanceState == null) receive(intent)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
@@ -76,14 +77,14 @@ class MainActivity : ComponentActivity() {
                 if (incomingUri != null) {
                     val modelState by vm.state.collectAsStateWithLifecycle()
                     AlertDialog(onDismissRequest = { incoming = null },
-                        title = { Text("导入外部模型") },
-                        text = { Text("仅导入可信的 .onnx 或 .ort 文件，最大 64 MiB。自动读取类别并优化 ONNX，加载后关闭原提醒。") },
+                        title = { Text(tr(R.string.ui_import_external_model)) },
+                        text = { Text(tr(R.string.ui_use_trusted_onnx_or_ort_files)) },
                         confirmButton = { TextButton({
                             incoming = null
                             vm.applyOptions(vm.state.value.options, incomingUri)
                             nav.navigate("settings") { popUpTo("camera") }
-                        }, enabled = !modelState.loading) { Text("导入并优化") } },
-                        dismissButton = { TextButton({ incoming = null }) { Text("取消") } })
+                        }, enabled = !modelState.loading) { Text(tr(R.string.ui_import_and_optimize)) } },
+                        dismissButton = { TextButton({ incoming = null }) { Text(tr(R.string.ui_cancel)) } })
                 }
                 Scaffold(
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
@@ -157,10 +158,10 @@ private fun AlertBanner() {
             Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("自选识别提醒 · 检测到目标", color = mint, style = MaterialTheme.typography.labelLarge)
+                    Text(tr(R.string.ui_detect_notify_target_detected), color = mint, style = MaterialTheme.typography.labelLarge)
                     Text(message, style = MaterialTheme.typography.titleMedium, maxLines = 3)
                 }
-                TextButton({ visible = false }) { Text("收起") }
+                TextButton({ visible = false }) { Text(tr(R.string.ui_dismiss)) }
             }
         }
     }
@@ -194,35 +195,35 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
             }
         } else {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("相机画面仅在本机处理")
+                Text(tr(R.string.ui_camera_frames_stay_on_this_device))
                 Spacer(Modifier.height(16.dp))
-                Button(ask, Modifier.tag("grant_camera")) { Text("启用相机") }
+                Button(ask, Modifier.tag("grant_camera")) { Text(tr(R.string.ui_enable_camera)) }
             }
         }
         Row(Modifier.fillMaxWidth().onSizeChanged { hudHeight = it.height }.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f).background(panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
                 Text(o.sceneTitle, Modifier.tag("current_scene"), color = mint, maxLines = 1)
-                if (!o.fishing) Text("${o.provider} · ${state.boxes.size} 个目标", Modifier.tag("objects"), style = MaterialTheme.typography.bodySmall)
-                Text("预览 %.1f   ${if (o.fishing) "跟踪" else "推理"} %.1f FPS".format(Locale.US, state.previewFps, state.fps),
+                if (!o.fishing) Text(tr(R.string.ui_objects, o.provider, state.boxes.size), Modifier.tag("objects"), style = MaterialTheme.typography.bodySmall)
+                Text((if (o.fishing) tr(R.string.ui_view_track_fps) else tr(R.string.ui_view_detect_fps)).format(Locale.US, state.previewFps, state.fps),
                     Modifier.tag("fps"), style = MaterialTheme.typography.bodySmall)
-                Text(if (o.eco) "低功耗 · %.1f ms".format(state.timing.totalMs) else "总计 %.1f ms · 估计跳帧 %d".format(state.timing.totalMs, state.dropped),
+                Text(if (o.eco) tr(R.string.ui_eco_ms).format(state.timing.totalMs) else tr(R.string.ui_total_ms_skips).format(state.timing.totalMs, state.dropped),
                     Modifier.tag("latency"), style = MaterialTheme.typography.bodySmall)
             }
             Column(horizontalAlignment = Alignment.End) {
-                FilledTonalButton(details, Modifier.tag("settings")) { Text("设置") }
+                FilledTonalButton(details, Modifier.tag("settings")) { Text(tr(R.string.ui_settings)) }
                 if (allowed) FilledTonalButton({ vm.flipCamera() }, Modifier.tag("flip_camera"), enabled = !state.loading) {
-                    Text(if (o.front) "切后置" else "切前置")
+                    Text(if (o.front) tr(R.string.ui_rear) else tr(R.string.ui_front))
                 }
-                FilledTonalButton({ controls = true }, Modifier.tag("motion_panel"), enabled = !state.loading) { Text("外设") }
-                if (o.armed && !state.loading) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text("停提醒") }
-                if (o.fishing && state.mark != null) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text("重选漂") }
+                FilledTonalButton({ controls = true }, Modifier.tag("motion_panel"), enabled = !state.loading) { Text(tr(R.string.ui_usb)) }
+                if (o.armed && !state.loading) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text(tr(R.string.ui_stop_alerts)) }
+                if (o.fishing && state.mark != null) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text(tr(R.string.ui_retarget)) }
             }
         }
         val hint = when {
             state.status.isNotBlank() -> state.status
-            allowed && o.fishing -> state.drift?.text ?: "固定手机，点选浮漂尖端"
-            allowed && o.armed -> "${if (o.background) "后台已启用" else "提醒中"} · ${o.reportName} ${state.matches}/${o.minimum}  ${state.delivery}"
-            allowed && o.background -> "后台监测已开启 · 提醒已停"
+            allowed && o.fishing -> state.drift?.text ?: tr(R.string.ui_hold_steady_and_tap_the_float)
+            allowed && o.armed -> (if (o.background) tr(R.string.ui_background_on) else tr(R.string.ui_alerts_on)) + " · ${o.reportName} ${state.matches}/${o.minimum}  ${state.delivery}"
+            allowed && o.background -> tr(R.string.ui_background_on_alerts_off)
             else -> ""
         }
         if (hint.isNotBlank()) {
@@ -275,29 +276,29 @@ private fun Details(vm: DetectorViewModel, back: () -> Unit) {
     val classes = remember(state.labels) { ModelDetails.formatClasses(state.labels) }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("模型与运行记录", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(back, Modifier.tag("back")) { Text("返回") }
+            Text(tr(R.string.ui_model_and_logs), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(back, Modifier.tag("back")) { Text(tr(R.string.ui_back)) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ clipboard.setText(AnnotatedString(state.model)) }, Modifier.tag("copy_model")) { Text("复制模型信息") }
-            TextButton({ clipboard.setText(AnnotatedString(classes)) }, Modifier.tag("copy_classes")) { Text("复制类别") }
-            TextButton({ clipboard.setText(AnnotatedString(state.logs)) }, Modifier.tag("copy_logs")) { Text("复制日志") }
-            TextButton(vm::clearLogs, Modifier.tag("clear_logs")) { Text("清空日志") }
+            TextButton({ clipboard.setText(AnnotatedString(state.model)) }, Modifier.tag("copy_model")) { Text(tr(R.string.ui_copy_model_info)) }
+            TextButton({ clipboard.setText(AnnotatedString(classes)) }, Modifier.tag("copy_classes")) { Text(tr(R.string.ui_copy_labels)) }
+            TextButton({ clipboard.setText(AnnotatedString(state.logs)) }, Modifier.tag("copy_logs")) { Text(tr(R.string.ui_copy_logs)) }
+            TextButton(vm::clearLogs, Modifier.tag("clear_logs")) { Text(tr(R.string.ui_clear_logs)) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.events.isNotEmpty()) {
-                Text("本次提醒 · 最近 ${state.events.size} 次", color = mint)
+                Text(tr(R.string.ui_session_alerts_latest, state.events.size), color = mint)
                 Row {
-                    TextButton({ clipboard.setText(AnnotatedString(state.events.joinToString("\n"))) }, Modifier.tag("copy_events")) { Text("复制提醒") }
-                    TextButton(vm::clearEvents, Modifier.tag("clear_events")) { Text("清空提醒") }
+                    TextButton({ clipboard.setText(AnnotatedString(state.events.joinToString("\n"))) }, Modifier.tag("copy_events")) { Text(tr(R.string.ui_copy_alerts)) }
+                    TextButton(vm::clearEvents, Modifier.tag("clear_events")) { Text(tr(R.string.ui_clear_alerts)) }
                 }
                 Text(state.events.take(8).joinToString("\n"), Modifier.tag("events"))
             }
             val timing = state.timing
-            val metrics = "预处理 %.1f ms · 推理 %.1f ms\n后处理 %.1f ms · 合计 %.1f ms".format(
+            val metrics = tr(R.string.ui_preprocess_ms_inference_ms_npostprocess_ms).format(
                 timing.preprocessMs, timing.inferenceMs, timing.postprocessMs, timing.totalMs)
-            for ((title, text) in listOf("最近一帧" to "${state.stream}\n$metrics",
-                "模型" to state.model.ifBlank { state.status }, "日志" to state.logs, "类别" to classes)) {
+            for ((title, text) in listOf(tr(R.string.ui_latest_frame) to "${state.stream}\n$metrics",
+                tr(R.string.ui_model) to state.model.ifBlank { state.status }, tr(R.string.ui_logs) to state.logs, tr(R.string.ui_classes) to classes)) {
                 Card(Modifier.fillMaxWidth()) {
                     Text(title, Modifier.padding(14.dp), color = mint)
                     Text(text, Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp).tag(title),

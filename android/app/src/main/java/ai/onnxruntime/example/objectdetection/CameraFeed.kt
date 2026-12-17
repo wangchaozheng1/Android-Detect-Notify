@@ -36,7 +36,7 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
         if (options.background && !MonitorService.stopped.value) {
             if (Notices.allowed(context, Notices.SERVICE)) {
                 try { ContextCompat.startForegroundService(context, intent) }
-                catch (e: RuntimeException) { vm.stopBackground(); vm.error("后台监测启动失败", e) }
+                catch (e: RuntimeException) { vm.stopBackground(); vm.error(tr(R.string.ui_background_monitoring_failed_to_start), e) }
             } else vm.stopBackground()
         }
         onPauseOrDispose { }
@@ -109,7 +109,7 @@ internal fun CameraFeed(vm: DetectorViewModel, options: Options, modifier: Modif
                 vm.log("FPS ranges ${camera.cameraInfo.supportedFrameRateRanges}")
                 vm.log("Camera ${camera.cameraInfo.lensFacing} · Preview ${preview.resolutionInfo?.resolution} · Analysis ${analysis.resolutionInfo?.resolution}")
             } catch (e: Exception) {
-                vm.error("相机启动失败", e)
+                vm.error(tr(R.string.ui_camera_failed_to_start), e)
             }
         }, main)
         onDispose {

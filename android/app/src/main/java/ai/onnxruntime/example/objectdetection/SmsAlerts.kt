@@ -38,9 +38,9 @@ internal object SmsAlerts {
     @Suppress("DEPRECATION", "MissingPermission")
     fun send(c: Context, o: Options, message: String) {
         if (!o.armed || !o.sms) return
-        if (!permitted(c, Manifest.permission.SEND_SMS)) return report("短信未发送 · 需要短信权限")
+        if (!permitted(c, Manifest.permission.SEND_SMS)) return report(tr(R.string.ui_sms_not_sent_permission_required))
         val lines = lines(c)
-        smsRouteError(o, lines)?.let { return report("短信未发送 · $it") }
+        smsRouteError(o, lines)?.let { return report(tr(R.string.ui_sms_not_sent, it)) }
         val slot = lines.single { it.id == o.simId }.slot + 1
         try {
             val manager = if (Build.VERSION.SDK_INT >= 31)
@@ -49,10 +49,10 @@ internal object SmsAlerts {
             val intent = Intent(c, SmsResultReceiver::class.java).putExtra("slot", slot)
             val result = PendingIntent.getBroadcast(c, android.os.SystemClock.elapsedRealtime().toInt(), intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
-            report("SIM $slot · 正在发送短信")
+            report(tr(R.string.ui_sim_sending_sms, slot))
             manager.sendTextMessage(domesticNumber(o.recipient), null, smsBody(message), result, null)
         } catch (e: Exception) {
-            report("SIM $slot · 短信未发送，请检查权限和服务")
+            report(tr(R.string.ui_sim_sms_not_sent_check_permissions, slot))
         }
     }
 }
@@ -61,10 +61,10 @@ internal class SmsResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val slot = intent.getIntExtra("slot", 0)
         val result = when (resultCode) {
-            Activity.RESULT_OK -> "短信已发出"
-            SmsManager.RESULT_ERROR_NO_SERVICE -> "短信发送失败 · 无服务"
-            SmsManager.RESULT_ERROR_RADIO_OFF -> "短信发送失败 · 蜂窝网络已关闭"
-            else -> "短信发送失败 · 错误码 $resultCode"
+            Activity.RESULT_OK -> tr(R.string.ui_sms_sent)
+            SmsManager.RESULT_ERROR_NO_SERVICE -> tr(R.string.ui_sms_failed_no_service)
+            SmsManager.RESULT_ERROR_RADIO_OFF -> tr(R.string.ui_sms_failed_cellular_radio_off)
+            else -> tr(R.string.ui_sms_failed_code, resultCode)
         }
         SmsAlerts.report("SIM $slot · $result")
     }

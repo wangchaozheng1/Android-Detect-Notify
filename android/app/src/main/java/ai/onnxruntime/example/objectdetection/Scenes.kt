@@ -1,12 +1,15 @@
 package ai.onnxruntime.example.objectdetection
 
 internal data class Scene(
-    val title: String, val target: String, val tip: String,
+    val key: String, private val titleId: Int, val target: String, private val tipId: Int,
     val threshold: Int, val cooldown: Int, val zone: Int = 100,
     val count: Int = 1, val frames: Int = 3, val eco: Boolean = false, val fine: Boolean = false
 ) {
+    val title get() = localizedName(titleId, key)
+    val tip get() = tr(tipId)
+
     fun apply(old: Options) = old.profile(if (eco) 0 else if (fine) 2 else 1).copy(
-        scene = title, target = target,
+        scene = key, target = target,
         fishing = false, armed = true, popup = true, vibrate = true,
         background = false, sms = false, remote = false, focus = true,
         minimum = count, confirm = frames, threshold = threshold, cooldown = cooldown, zone = zone, eco = eco
@@ -14,18 +17,18 @@ internal data class Scene(
 }
 
 internal val scenes = listOf(
-    Scene("门口访客", "person", "对准自家入口，避开公共通道。", 55, 60, 70, frames = 5),
-    Scene("猫咪进食", "cat", "食盆放在正中，只提醒猫进入画面。", 45, 90, 60, eco = true),
-    Scene("狗狗上沙发", "dog", "镜头正对沙发，缩小区域排除地面。", 50, 60, 60, frames = 5),
-    Scene("窗台观鸟", "bird", "固定手机靠近窗台，避免玻璃反光。", 35, 20, fine = true),
-    Scene("车位来车", "car", "车位居中，缩小范围避开相邻车位。", 55, 90, 60, frames = 6),
-    Scene("自行车入库", "bicycle", "保留完整车轮轮廓。", 45, 45, 80),
-    Scene("货车到场", "truck", "正对卸货区，避免车身被遮挡。", 50, 60, 80),
-    Scene("双瓶装箱", "bottle", "两瓶分开放置，同时出现才提醒。", 40, 15, 80, count = 2, fine = true),
-    Scene("行李转盘", "suitcase", "对准行李出口，不能区分物主。", 45, 15, 60, fine = true),
-    Scene("桌面手机", "cell phone", "让手机完整入画，避免屏幕强反光。", 40, 30, 70, fine = true),
-    Scene("牧场牛群", "cow", "同时出现三头牛才提示，不累计过往数量。", 45, 60, count = 3, eco = true),
-    Scene("池塘来船", "boat", "固定岸边镜头，远处小船优先高准确率档。", 40, 45, fine = true)
+    Scene("门口访客", R.string.ui_door_visitor, "person", R.string.ui_aim_at_your_own_entrance_and, 55, 60, 70, frames = 5),
+    Scene("猫咪进食", R.string.ui_cat_at_food_bowl, "cat", R.string.ui_center_the_bowl_alerts_when_a, 45, 90, 60, eco = true),
+    Scene("狗狗上沙发", R.string.ui_dog_on_sofa, "dog", R.string.ui_frame_the_sofa_and_crop_out, 50, 60, 60, frames = 5),
+    Scene("窗台观鸟", R.string.ui_window_birds, "bird", R.string.ui_mount_near_a_window_and_avoid, 35, 20, fine = true),
+    Scene("车位来车", R.string.ui_parking_space, "car", R.string.ui_center_one_space_and_exclude_adjacent, 55, 90, 60, frames = 6),
+    Scene("自行车入库", R.string.ui_bike_storage, "bicycle", R.string.ui_keep_both_wheels_in_full_view, 45, 45, 80),
+    Scene("货车到场", R.string.ui_truck_arrival, "truck", R.string.ui_face_the_loading_bay_with_an, 50, 60, 80),
+    Scene("双瓶装箱", R.string.ui_bottle_pair, "bottle", R.string.ui_separate_the_bottles_both_must_appear, 40, 15, 80, count = 2, fine = true),
+    Scene("行李转盘", R.string.ui_baggage_claim, "suitcase", R.string.ui_aim_at_the_belt_exit_cannot, 45, 15, 60, fine = true),
+    Scene("桌面手机", R.string.ui_phone_on_desk, "cell phone", R.string.ui_show_the_entire_phone_and_avoid, 40, 30, 70, fine = true),
+    Scene("牧场牛群", R.string.ui_cattle, "cow", R.string.ui_requires_three_cows_at_once_counts, 45, 60, count = 3, eco = true),
+    Scene("池塘来船", R.string.ui_boat_watch, "boat", R.string.ui_mount_on_shore_use_accuracy_for, 40, 45, fine = true)
 )
 
 private val aliases = mapOf("person" to "人访客", "cat" to "猫", "dog" to "狗", "bird" to "鸟",
@@ -48,8 +51,8 @@ internal fun Options.matches(box: OverlayDetection, labels: List<String>, w: Int
 
 internal fun Options.problem(smsReady: Boolean): String? = when {
     !armed -> null
-    !(popup || vibrate || remote || sms) -> "至少选择一种提醒方式"
-    remote && !validHook(hook) -> "请填写完整的飞书机器人 Webhook"
-    sms && !smsReady -> "请检查短信权限、发信卡和收件号码"
+    !(popup || vibrate || remote || sms) -> tr(R.string.ui_choose_at_least_one_alert_method)
+    remote && !validHook(hook) -> tr(R.string.ui_enter_the_full_feishu_bot_webhook)
+    sms && !smsReady -> tr(R.string.ui_check_sms_permissions_sim_and_recipient)
     else -> null
 }

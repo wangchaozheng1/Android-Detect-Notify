@@ -33,8 +33,8 @@ internal object Notices {
     fun prepare(c: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = c.getSystemService(NotificationManager::class.java)!!
-            manager.createNotificationChannel(NotificationChannel(SERVICE, "持续监测", NotificationManager.IMPORTANCE_LOW))
-            manager.createNotificationChannel(NotificationChannel(EVENTS, "目标与鱼情提醒", NotificationManager.IMPORTANCE_HIGH))
+            manager.createNotificationChannel(NotificationChannel(SERVICE, tr(R.string.ui_continuous_monitoring), NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(EVENTS, tr(R.string.ui_object_and_bite_alerts), NotificationManager.IMPORTANCE_HIGH))
         }
     }
 
@@ -54,10 +54,10 @@ internal object Notices {
 
     fun ongoing(c: Context): Notification {
         val stop = Intent(c, MonitorService::class.java).setAction(STOP)
-        return base(c, SERVICE).setContentTitle("自选识别提醒 · 正在后台持续监测")
-            .setContentText("相机使用中，点此查看画面").setOngoing(true).setOnlyAlertOnce(true)
+        return base(c, SERVICE).setContentTitle(tr(R.string.ui_detect_notify_monitoring_in_background))
+            .setContentText(tr(R.string.ui_camera_active_tap_to_view)).setOngoing(true).setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(android.R.drawable.ic_media_pause, "停止后台监测",
+            .addAction(android.R.drawable.ic_media_pause, tr(R.string.ui_stop_monitoring),
                 PendingIntent.getService(c, 2, stop, PendingIntent.FLAG_IMMUTABLE)).build()
     }
 
@@ -66,7 +66,7 @@ internal object Notices {
     @Synchronized
     fun alert(c: Context, message: String): Boolean {
         if (!allowed(c, EVENTS)) return false
-        val notice = base(c, EVENTS).setContentTitle("自选识别提醒 · 检测到目标")
+        val notice = base(c, EVENTS).setContentTitle(tr(R.string.ui_detect_notify_target_detected))
             .setContentText(message).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(false).setShowWhen(true).setWhen(System.currentTimeMillis())
             .setPriority(NotificationCompat.PRIORITY_MAX).setAutoCancel(true)
@@ -104,7 +104,7 @@ internal class MonitorService : Service(), LifecycleOwner {
             registry.currentState = Lifecycle.State.STARTED
             active.value = this
         } catch (e: RuntimeException) {
-            android.util.Log.e("ORTObjectDetection", "无法开启后台监测", e)
+            android.util.Log.e("ORTObjectDetection", tr(R.string.ui_cannot_start_background_monitoring), e)
             stopped.value = true
             stopSelf()
         }

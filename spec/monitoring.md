@@ -1,4 +1,4 @@
-# 自选识别提醒 Android Detect & Notify 1.8 验收规格
+# 自选识别提醒 Android Detect & Notify 1.9 验收规格
 
 当前实现以本文件和根 README 为准。其余规格保留早期 Camera2 原型设计及性能研究记录。
 
@@ -12,3 +12,4 @@
 - GPU 用于内置通用 640×640 和 128×256 模型，采用 LiteRT 单线程管理 GPU 委托。NNAPI 使用独立兼容图。相机持续帧率和固定张量吞吐分开记录，见 docs/gpu-benchmark.md。
 - 低功耗默认 10 FPS，可切换 15 FPS。电池采样仅在 motionLab 测试包启用，见 docs/power.md。
 - 13 个领域模型已内置。外设只在前台单次授权运行，实物硬件尚待联调，见 docs/motion.md。
+- 设置顶部可切换简体中文、英语、俄语或跟随系统。系统语言不支持时回退到英语。场景使用旧版稳定键，模型类别和用户通报名称保持原文，飞书前缀固定为 `ONNX 视觉`。三套资源须通过 LocalizationTest。

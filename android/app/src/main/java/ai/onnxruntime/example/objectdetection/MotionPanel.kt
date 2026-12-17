@@ -50,81 +50,81 @@ internal fun MotionPanel(controller: MotionController, camera: CameraState, dism
                 delay(300)
                 if (runCatching { manager.deviceList[selected]?.let { manager.hasPermission(it) } }.getOrNull() != true) {
                     controller.disconnect()
-                    note = "模块已断开或权限失效"
+                    note = tr(R.string.ui_module_disconnected_or_permission_lost)
                     break
                 }
             }
         }
     }
     fun connect() {
-        if (!host || manager == null) { note = "此设备不支持 USB Host"; return }
+        if (!host || manager == null) { note = tr(R.string.ui_usb_host_unsupported); return }
         try {
             val candidates = MotionUsb.devices(manager)
             val device = candidates.singleOrNull()
             if (device == null) {
-                note = if (candidates.isEmpty()) "未找到 DN1 模块，请连接支持的 USB 外设" else "请仅连接一个 DN1 模块"
+                note = if (candidates.isEmpty()) tr(R.string.ui_no_dn1_found_connect_a_supported) else tr(R.string.ui_connect_only_one_dn1)
                 return
             }
             if (!manager.hasPermission(device)) {
                 MotionUsb.request(context, manager, device)
-                note = "授权后请再次点击连接 USB"
+                note = tr(R.string.ui_after_granting_access_tap_connect_usb)
                 return
             }
             note = ""
             selected = device.deviceName
             controller.connect(true) { MotionUsb.open(manager, device) }
-        } catch (e: Exception) { note = "USB 不可用 · ${e.message?.take(50)}" }
+        } catch (e: Exception) { note = tr(R.string.ui_usb_unavailable, e.message?.take(50)) }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("外设联动") },
+    AlertDialog(onDismissRequest = dismiss, title = { Text(tr(R.string.ui_accessory_control)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (host) "支持 USB Host · 供电能力待硬件验证" else "未声明 USB Host · 可模拟")
-                Text("只连接带驱动和超时停机保护的模块。请勿将电机直接接到手机。", style = MaterialTheme.typography.bodySmall)
+                Text(if (host) tr(R.string.ui_usb_host_available_power_output_unverified) else tr(R.string.ui_usb_host_not_declared_simulation_available))
+                Text(tr(R.string.ui_only_use_modules_with_a_driver), style = MaterialTheme.typography.bodySmall)
                 if (!state.connected && !state.busy) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilledTonalButton({ note = ""; controller.connect(false) { SimPort() } }, Modifier.tag("simulate")) { Text("模拟") }
-                    OutlinedButton({ connect() }, Modifier.tag("connect_usb")) { Text("连接 USB") }
+                    FilledTonalButton({ note = ""; controller.connect(false) { SimPort() } }, Modifier.tag("simulate")) { Text(tr(R.string.ui_simulate)) }
+                    OutlinedButton({ connect() }, Modifier.tag("connect_usb")) { Text(tr(R.string.ui_connect_usb)) }
                 }
-                Text(if (state.connected) (if (state.usb) "真机 · " else "模拟 · ") + state.status else state.status,
+                Text(if (state.connected) (if (state.usb) tr(R.string.ui_hardware) else tr(R.string.ui_simulation)) + state.status else state.status,
                     Modifier.tag("motion_status"), color = MaterialTheme.colorScheme.primary)
                 if (note.isNotEmpty()) Text(note, Modifier.tag("usb_note"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(servo, { servo = true }, { Text("舵机") }, Modifier.tag("servo"), enabled = editable)
-                    FilterChip(!servo, { servo = false }, { Text("马达") }, Modifier.tag("motor"), enabled = editable)
+                    FilterChip(servo, { servo = true }, { Text(tr(R.string.ui_servo)) }, Modifier.tag("servo"), enabled = editable)
+                    FilterChip(!servo, { servo = false }, { Text(tr(R.string.ui_motor)) }, Modifier.tag("motor"), enabled = editable)
                 }
-                Text(if (servo) "目标角度 $angle°" else "正转占空比 $speed%")
+                Text(if (servo) tr(R.string.ui_target_angle, angle) else tr(R.string.ui_forward_duty_cycle, speed))
                 if (servo) Slider(angle.toFloat(), { angle = it.roundToInt() }, Modifier.tag("angle"),
                     enabled = editable, valueRange = 30f..150f)
                 else Slider(speed.toFloat(), { speed = it.roundToInt() }, Modifier.tag("speed"),
                     enabled = editable, valueRange = 1f..50f)
-                Text("动作时长 $duration ms")
+                Text(tr(R.string.ui_duration_ms, duration))
                 Slider(duration.toFloat(), { duration = it.roundToInt() }, Modifier.tag("duration"),
                     enabled = editable, valueRange = 100f..1000f, steps = 8)
                 if (!o.fishing) {
-                    Text("目标 · $target · 中央 ${o.zone}% · 至少 ${o.minimum} 个")
+                    Text(tr(R.string.ui_target_center_minimum, target, o.zone, o.minimum))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         camera.labels.forEach { label ->
                             FilterChip(label == target, { target = label }, { Text(label) }, enabled = editable)
                         }
                     }
-                } else Text("漂相触发 · 先在预览上点选漂尖")
-                Text("连续 $frames 帧命中只动作一次。关闭面板或离开前台即解除。", style = MaterialTheme.typography.bodySmall)
-                Button({ prepare(false) }, Modifier.fillMaxWidth().tag("pulse"), enabled = state.connected && editable) { Text("试动一次") }
+                } else Text(tr(R.string.ui_float_trigger_tap_the_tip_in))
+                Text(tr(R.string.ui_trigger_once_after_consecutive_frames_closing, frames), style = MaterialTheme.typography.bodySmall)
+                Button({ prepare(false) }, Modifier.fillMaxWidth().tag("pulse"), enabled = state.connected && editable) { Text(tr(R.string.ui_test_once)) }
                 OutlinedButton({ prepare(true) }, Modifier.fillMaxWidth().tag("arm_motion"),
                     enabled = state.connected && editable && !camera.loading && camera.fps > 0 &&
-                        (if (o.fishing) camera.mark != null else target in camera.labels)) { Text("等待识别触发") }
+                        (if (o.fishing) camera.mark != null else target in camera.labels)) { Text(tr(R.string.ui_wait_for_detection)) }
                 if (state.armed && !state.usb) TextButton({ repeat(frames) { controller.frame(true) } },
-                    Modifier.tag("simulate_hit")) { Text("模拟连续命中") }
+                    Modifier.tag("simulate_hit")) { Text(tr(R.string.ui_simulate_hits)) }
             }
         },
         confirmButton = {
             Button({ confirm = false; controller.disconnect() }, Modifier.tag("motion_stop"),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("停止并断开") }
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text(tr(R.string.ui_stop_and_disconnect)) }
         },
-        dismissButton = { TextButton(dismiss, Modifier.tag("motion_exit")) { Text("关闭") } })
+        dismissButton = { TextButton(dismiss, Modifier.tag("motion_exit")) { Text(tr(R.string.ui_close)) } })
     if (confirm && state.connected && state.usb) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text("确认外设动作") },
-        text = { Text((if (automatic) "命中${if (o.fishing) "漂相" else target}后" else "立即") +
-            "执行 ${pulse.command}。请确认活动范围无人、机械限位和断电保护已就绪。") },
-        confirmButton = { Button({ confirm = false; execute() }) { Text("确认执行") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
+        title = { Text(tr(R.string.ui_confirm_movement)) },
+        text = { Text((if (automatic) (if (o.fishing) tr(R.string.ui_on_float_movement) else tr(R.string.ui_on_detecting, target)) else tr(R.string.ui_immediately)) +
+            tr(R.string.ui_run_clear_the_area_and_check, pulse.command)) },
+        confirmButton = { Button({ confirm = false; execute() }) { Text(tr(R.string.ui_confirm)) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(tr(R.string.ui_cancel)) } })
 }
