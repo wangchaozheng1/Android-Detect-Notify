@@ -10,8 +10,8 @@ android {
         applicationId = "ai.onnxruntime.example.objectdetection"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.9.1"
     }
     buildFeatures { compose = true }
     val lab = providers.gradleProperty("motionLab").orNull == "true"

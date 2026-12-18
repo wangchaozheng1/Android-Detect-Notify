@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         receive(intent)
     }
-    @OptIn(ExperimentalComposeUiApi::class)
+    @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receive(intent)
@@ -86,9 +86,10 @@ class MainActivity : ComponentActivity() {
                         }, enabled = !modelState.loading) { Text(tr(R.string.ui_import_and_optimize)) } },
                         dismissButton = { TextButton({ incoming = null }) { Text(tr(R.string.ui_cancel)) } })
                 }
+                var dark by remember { mutableStateOf(false) }
                 Scaffold(
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
-                    contentWindowInsets = WindowInsets.safeDrawing
+                    contentWindowInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).union(WindowInsets.ime)
                 ) { innerPadding ->
                     Box(Modifier.fillMaxSize().padding(innerPadding)) {
                         val entry by nav.currentBackStackEntryAsState()
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
                         }
                         NavHost(nav, "camera", Modifier.fillMaxSize()) {
                             composable("camera") {
-                                CameraScreen(vm, allowed, { request.launch(Manifest.permission.CAMERA) }) {
+                                CameraScreen(vm, allowed, dark, { request.launch(Manifest.permission.CAMERA) }, { dark = true }) {
                                     nav.navigate("settings")
                                 }
                             }
@@ -128,6 +129,9 @@ class MainActivity : ComponentActivity() {
                         AlertBanner()
                         PowerTrial(vm)
                     }
+                }
+                if (dark) Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                    BlackScreen { dark = false }
                 }
             }
         }
@@ -168,15 +172,16 @@ private fun AlertBanner() {
 }
 
 @Composable
-private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Unit, details: () -> Unit) {
+private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, dark: Boolean, ask: () -> Unit, blackout: () -> Unit, details: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val o = state.options
     val window = (context as ComponentActivity).window
-    DisposableEffect(window, o.eco) {
-        if (!o.eco) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    DisposableEffect(window, o.eco, o.sleep, dark) {
+        if (dark || (!o.eco && !o.sleep)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+    var editing by remember(o.front, o.gated) { mutableStateOf(false) }
     var controls by remember { mutableStateOf(false) }
     if (controls) MotionPanel(vm.motion, state) { controls = false }
     var hudHeight by remember { mutableIntStateOf(0) }
@@ -202,21 +207,29 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
         }
         Row(Modifier.fillMaxWidth().onSizeChanged { hudHeight = it.height }.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f).background(panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                if (allowed && o.gated) GateIndicator(state)
                 Text(o.sceneTitle, Modifier.tag("current_scene"), color = mint, maxLines = 1)
                 if (!o.fishing) Text(tr(R.string.ui_objects, o.provider, state.boxes.size), Modifier.tag("objects"), style = MaterialTheme.typography.bodySmall)
                 Text((if (o.fishing) tr(R.string.ui_view_track_fps) else tr(R.string.ui_view_detect_fps)).format(Locale.US, state.previewFps, state.fps),
                     Modifier.tag("fps"), style = MaterialTheme.typography.bodySmall)
-                Text(if (o.eco) tr(R.string.ui_eco_ms).format(state.timing.totalMs) else tr(R.string.ui_total_ms_skips).format(state.timing.totalMs, state.dropped),
+                if (!state.waiting || !o.gated) Text(if (o.eco) tr(R.string.ui_eco_ms).format(state.timing.totalMs) else tr(R.string.ui_total_ms_skips).format(state.timing.totalMs, state.dropped),
                     Modifier.tag("latency"), style = MaterialTheme.typography.bodySmall)
             }
             Column(horizontalAlignment = Alignment.End) {
                 FilledTonalButton(details, Modifier.tag("settings")) { Text(tr(R.string.ui_settings)) }
-                if (allowed) FilledTonalButton({ vm.flipCamera() }, Modifier.tag("flip_camera"), enabled = !state.loading) {
+                if (allowed && o.shows(HomeButton.FLIP)) FilledTonalButton({ vm.flipCamera() }, Modifier.tag("flip_camera"), enabled = !state.loading) {
                     Text(if (o.front) tr(R.string.ui_rear) else tr(R.string.ui_front))
                 }
-                FilledTonalButton({ controls = true }, Modifier.tag("motion_panel"), enabled = !state.loading) { Text(tr(R.string.ui_usb)) }
-                if (o.armed && !state.loading) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text(tr(R.string.ui_stop_alerts)) }
-                if (o.fishing && state.mark != null) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text(tr(R.string.ui_retarget)) }
+                if (o.shows(HomeButton.USB)) FilledTonalButton({ controls = true }, Modifier.tag("motion_panel"), enabled = !state.loading) { Text(tr(R.string.ui_usb)) }
+                if (allowed && o.gated && o.shows(HomeButton.MASK)) FilledTonalButton({ editing = true }, Modifier.tag("mask_edit"), enabled = !state.loading) {
+                    Text(tr(R.string.gate_mask))
+                }
+                if (allowed && o.shows(HomeButton.BLACK)) FilledTonalButton({
+                    android.widget.Toast.makeText(context, tr(R.string.gate_wake), android.widget.Toast.LENGTH_SHORT).show()
+                    blackout()
+                }, Modifier.tag("black")) { Text(tr(R.string.gate_black)) }
+                if (o.armed && !state.loading && o.shows(HomeButton.SILENCE)) FilledTonalButton({ vm.applyOptions(o.copy(armed = false)) }, Modifier.tag("silence")) { Text(tr(R.string.ui_stop_alerts)) }
+                if (o.fishing && state.mark != null && o.shows(HomeButton.FLOAT)) FilledTonalButton({ vm.select(null) }, Modifier.tag("reset_float")) { Text(tr(R.string.ui_retarget)) }
             }
         }
         val hint = when {
@@ -230,6 +243,10 @@ private fun CameraScreen(vm: DetectorViewModel, allowed: Boolean, ask: () -> Uni
             Text(hint, Modifier.align(Alignment.BottomCenter).padding(16.dp)
                 .background(panel, RoundedCornerShape(12.dp)).padding(12.dp).tag("status"))
         }
+    }
+    if (editing && allowed) MaskEditor(o.mask, { editing = false }) {
+        vm.saveMask(it)
+        editing = false
     }
 }
 

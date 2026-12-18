@@ -20,6 +20,7 @@ internal data class CameraState(
     val options: Options = Options(), val files: List<String> = emptyList(),
     val status: String = tr(R.string.ui_loading_model), val loading: Boolean = true, val issue: String = "",
     val model: String = "", val labels: List<String> = emptyList(),
+    val waiting: Boolean = false, val change: Int = 0, val burstSeconds: Int = 0, val following: Boolean = false,
     val matches: Int = 0, val events: List<String> = emptyList(),
     val boxes: List<OverlayDetection> = emptyList(), val timing: FrameTiming = FrameTiming(0.0),
     val fps: Double = 0.0, val previewFps: Double = 0.0, val dropped: Int = 0,
@@ -66,7 +67,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
 
     fun applyOptions(settings: Options, uri: Uri? = null) {
         motion.disconnect()
-        mutable.update { it.copy(loading = true, issue = "", boxes = emptyList(), matches = 0, mark = null, drift = null) }
+        mutable.update { it.copy(loading = true, waiting = false, issue = "", boxes = emptyList(), matches = 0, mark = null, drift = null) }
         generation.incrementAndGet()
         viewModelScope.launch(Dispatchers.IO) {
             lock.withLock {
@@ -188,6 +189,16 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
         generation.incrementAndGet()
     }
     fun previewRate(rate: Double) = mutable.update { it.copy(previewFps = rate) }
+    fun saveMask(mask: Long) {
+        if (mask == -1L || state.value.loading) return
+        val o = state.value.options
+        if (o.mask == mask) return
+        val next = if (o.front) o.copy(frontMask = mask) else o.copy(rearMask = mask)
+        generation.incrementAndGet()
+        prefs.save(next)
+        mutable.update { it.copy(options = next, boxes = emptyList(), matches = 0, waiting = false) }
+    }
+
     fun flipCamera() {
         val current = state.value
         if (current.loading) return
@@ -253,6 +264,33 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
         }
     }
 
+    private var gateEpoch = -1
+    private var lumaGate = LumaGate()
+
+    // Called before releasing the CameraX proxy, so samples cannot overlap.
+    private fun shouldAnalyze(image: ImageProxy, snapshot: CameraState, token: Int, w: Int, h: Int, mirrored: Boolean): Boolean {
+        val o = snapshot.options
+        if (!o.gated) return true
+        if (gateEpoch != token) {
+            gateEpoch = token
+            lumaGate = LumaGate()
+        }
+        val track = (o.armed && snapshot.matches >= o.minimum) || motion.state.value.armed
+        val allowed = lumaGate.allow(image.imageInfo.timestamp, o.gateFps, o.mask, o.changePercent, track) { out ->
+            val crop = image.cropRect
+            val y = image.planes[0]
+            sampleLuma(out, y.buffer, y.rowStride, y.pixelStride, crop.left, crop.top,
+                crop.width(), crop.height(), image.imageInfo.rotationDegrees, mirrored, w, h)
+        }
+        val change = lumaGate.changedPercent
+        val seconds = lumaGate.remaining
+        if (change != snapshot.change || seconds != snapshot.burstSeconds || track != snapshot.following) {
+            mutable.update { if (generation.get() != token) it else it.copy(
+                change = change, burstSeconds = seconds, following = track) }
+        }
+        return allowed
+    }
+
     // CameraX retains only the latest pending frame until the current proxy is closed.
     fun analyze(image: ImageProxy, w: Int, h: Int, mirrored: Boolean) {
         val token = generation.get()
@@ -264,6 +302,15 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                 val initial = state.value
                 if (initial.loading || token != generation.get()) return@launch
                 received.incrementAndGet()
+                if (!shouldAnalyze(image, initial, token, w, h, mirrored)) {
+                    // Let the last pipelined result finish before clearing the HUD or target count.
+                    if (!initial.waiting && !lock.isLocked) {
+                        mutable.update { if (generation.get() != token) it else it.copy(
+                            waiting = true, fps = 0.0, boxes = emptyList(), matches = 0, timing = FrameTiming(0.0)) }
+                        log("Motion gate idle")
+                    }
+                    return@launch
+                }
                 val stamp = image.imageInfo.timestamp
                 val sensorWidth = image.width
                 val sensorHeight = image.height
@@ -292,6 +339,10 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                             alerts = AlertPolicy()
                             alertTarget = target
                         }
+                    }
+                    if (snapshot.waiting) {
+                        frames = 0; start = t; previous = 0
+                        log("Motion gate active")
                     }
                     val timestamp = stamp
                     if (o.eco && timestamp > previous && timestamp-previous < o.intervalNs) return@launch
@@ -322,6 +373,8 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                         inference = result.inferenceMs
                         result.detections.map { CoordinateMapper.map(it, transform) }
                             .filter { it.right > it.left && it.bottom > it.top }
+                            .filterNot { o.gated && o.mask != 0L &&
+                                (o.mask and cellBit((it.left + it.right) / (2 * w), (it.top + it.bottom) / (2 * h))) != 0L }
                     }
                     if (generation.get() != token) return@launch
                     val now = System.nanoTime()
@@ -346,7 +399,7 @@ internal class DetectorViewModel(private val app: Application) : AndroidViewMode
                     val decision = alerts.decide(o, hit, SystemClock.elapsedRealtime(), inBackground)
                     if (decision.standard || decision.sms)
                         notify(o, drift?.text ?: tr(R.string.ui_detected, o.reportName, matches), decision)
-                    mutable.update { if (generation.get() != token) it else it.copy(status = "", drift = drift,
+                    mutable.update { if (generation.get() != token) it else it.copy(status = "", waiting = false, drift = drift,
                         matches = matches, boxes = boxes, fps = fps, dropped = skipped, timing = timing,
                         stream = tr(R.string.ui_analysis_view, sensorWidth, sensorHeight, w, h)) }
                 }

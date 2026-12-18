@@ -2,7 +2,13 @@ package ai.onnxruntime.example.objectdetection
 
 import kotlin.math.*
 
+internal enum class HomeButton(val label: Int) {
+    FLIP(R.string.home_flip), USB(R.string.ui_usb), MASK(R.string.gate_mask),
+    BLACK(R.string.gate_black), SILENCE(R.string.ui_stop_alerts), FLOAT(R.string.ui_retarget)
+}
+
 internal data class Options(
+    val hiddenButtons: Set<String> = emptySet(),
     val file: String = "yolov8n.onnx", val threshold: Int = 40, val front: Boolean = true,
     val fishing: Boolean = false, val sensitivity: Int = 4, val target: String = "person",
     val armed: Boolean = false, val vibrate: Boolean = true, val popup: Boolean = true,
@@ -11,8 +17,16 @@ internal data class Options(
     val minimum: Int = 1, val confirm: Int = 3, val zone: Int = 100, val focus: Boolean = false,
     val backend: String = "GPU", val hd: Boolean = true,
     val ecoRate: Int = 10, val scene: String = "", val alertNames: Map<String, String> = emptyMap(),
+    val gate: Boolean = false, val gateFps: Int = 2, val changePercent: Int = 20,
+    val frontMask: Long = 0, val rearMask: Long = 0, val sleep: Boolean = false,
     val threads: Int = 3, val eco: Boolean = false, val background: Boolean = false
 ) {
+    fun shows(button: HomeButton) = button.name !in hiddenButtons
+    fun show(button: HomeButton, visible: Boolean) = copy(hiddenButtons =
+        if (visible) hiddenButtons - button.name else hiddenButtons + button.name)
+
+    val gated get() = gate && !fishing
+    val mask get() = if (front) frontMask else rearMask
     val smallGpuModel get() = !fishing && eco && file == "swift.onnx"
     val gpuAsset get() = if (smallGpuModel) "gpu_swift.tflite" else "gpu640.tflite"
     val provider get() = if (smallGpuModel && backend == "GPU") "GPU"
@@ -27,6 +41,16 @@ internal data class Options(
     val cpuThreads get() = if (eco) 1 else threads
     val cameraRate get() = if (eco) (if (ecoRate == 15) 15 else 10) else 30
     val intervalNs get() = if (eco) 1_650_000_000L / cameraRate else 0L
+}
+
+// Reset only the draft. Keep private destinations, model files and user labels intact.
+internal fun Options.defaults(all: Boolean): Options {
+    val base = Options(hook = hook, simId = simId, recipient = recipient, alertNames = alertNames, front = front)
+    return if (all) base else base.copy(
+        hiddenButtons = hiddenButtons, frontMask = frontMask, rearMask = rearMask, sleep = sleep, background = background,
+        threads = threads, threshold = threshold, ecoRate = ecoRate, cooldown = cooldown,
+        zone = zone, minimum = minimum, confirm = confirm, focus = focus, gateFps = gateFps
+    )
 }
 
 internal fun validHook(value: String) =

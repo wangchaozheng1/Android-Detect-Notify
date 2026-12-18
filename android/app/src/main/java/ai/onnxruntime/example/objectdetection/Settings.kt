@@ -3,6 +3,9 @@ package ai.onnxruntime.example.objectdetection
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,10 +24,10 @@ internal fun Toggle(name: String, enabled: Boolean, id: String, change: (Boolean
 }
 
 @Composable
-private fun Section(name: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF15212B))) {
+private fun Section(name: String, advanced: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (advanced) Color(0xFF292743) else Color(0xFF103330))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(name, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            Text(name, color = if (advanced) Color(0xFFD4C7FF) else Color(0xFF7DEBD2), style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -46,9 +49,21 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
         dismissButton = { TextButton({ confirmExit = false }) { Text(tr(R.string.ui_keep_editing)) } })
     val context = androidx.compose.ui.platform.LocalContext.current
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(if (s.conversion.isNotBlank()) 4 else 0) }
+    val uiPrefs = remember { context.getSharedPreferences("interface", 0) }
+    val pager = rememberPagerState(initialPage =
+        if (s.conversion.isNotBlank() || uiPrefs.getBoolean("allSettings", false)) 1 else 0
+    ) { 2 }
+    val scope = rememberCoroutineScope()
+    val fullMode = pager.currentPage == 1
+    LaunchedEffect(pager.settledPage) {
+        uiPrefs.edit().putBoolean("allSettings", pager.settledPage == 1).apply()
+    }
+    fun switchMode(full: Boolean) {
+        scope.launch { pager.animateScrollToPage(if (full) 1 else 0) }
+    }
     var smsReady by remember(s.options) { mutableStateOf(!s.options.sms) }
-    LaunchedEffect(s.options, page, o.sms) {
-        if (page != 2 && o.sms) {
+    LaunchedEffect(s.options, page, fullMode, o.sms, o.simId, o.recipient, o.armed) {
+        if ((!fullMode || page != 2 || !o.armed) && o.sms) {
             val lines = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SmsAlerts.lines(context) }
             smsReady = SmsAlerts.permitted(context, android.Manifest.permission.SEND_SMS) &&
                 SmsAlerts.permitted(context, android.Manifest.permission.READ_PHONE_STATE) && smsRouteError(o, lines) == null
@@ -92,7 +107,19 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
         }
         if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (s.issue.isNotBlank()) Text(s.issue, color = MaterialTheme.colorScheme.error, maxLines = 3)
-        LanguageMenu()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false, true).forEach { full ->
+                val active = full == fullMode
+                Surface(onClick = { switchMode(full) }, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.weight(1f).tag(if (full) "mode_all" else "mode_simple"),
+                    color = if (!active) Color(0xFF192532) else if (full) Color(0xFF48427E) else Color(0xFF13554C)) {
+                    Box(Modifier.heightIn(min = 48.dp).padding(6.dp), contentAlignment = Alignment.Center) {
+                        Text((if (active) "✓  " else "") + tr(if (full) R.string.pref_all else R.string.pref_simple),
+                            style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+        }
         val sections = listOf(tr(R.string.ui_scenes), tr(R.string.ui_detection), tr(R.string.ui_alerts), tr(R.string.ui_camera), tr(R.string.ui_models))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             sections.forEachIndexed { index, title ->
@@ -106,12 +133,33 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                 }
             }
         }
+        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth().tag("settings_pager"),
+            verticalAlignment = Alignment.Top, pageSpacing = 12.dp) { mode ->
+        val all = mode == 1
         key(page) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr(if (all) R.string.pref_key else R.string.pref_hint), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton({
+                    o = o.defaults(all)
+                    query = ""
+                    noticeError = ""
+                }, Modifier.tag("defaults")) { Text(tr(R.string.pref_defaults)) }
+            }
             if (page == 0) Section(tr(R.string.ui_quick_start)) {
                 QuickStart(o, s.loading) { o = it; query = ""; noticeError = "" }
             }
-            if (page == 3) Section(tr(R.string.ui_camera_and_background)) {
+            if (page == 3) Section(tr(R.string.gate_title)) {
+                GateControls(o, all) { o = it }
+                Text(tr(R.string.watch_black), style = MaterialTheme.typography.bodySmall)
+            }
+            if (all && page == 3) Section(tr(R.string.ui_camera_and_background), advanced = true) {
+                Toggle(tr(R.string.ui_monitor_in_background), o.background, "background") { o = o.copy(background = it) }
+                Text(tr(R.string.ui_monitoring_continues_in_settings_and_on), style = MaterialTheme.typography.bodySmall)
+                Toggle(tr(R.string.gate_sleep), o.sleep, "sleep") { o = o.copy(sleep = it) }
+                Text(tr(R.string.gate_sleep_hint), style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
                 Text(if (o.front) tr(R.string.ui_front_camera_switch_in_preview) else tr(R.string.ui_rear_camera_switch_in_preview))
                 Toggle(tr(R.string.ui_hd_capture_request_1080p), o.hd, "hd") { o = o.copy(hd = it) }
                 Text(if (o.eco) tr(R.string.ui_eco_request_fps_allow_screen_sleep, o.cameraRate) else tr(R.string.ui_request_30_fps_see_logs_for))
@@ -123,8 +171,6 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                     }
                     Text(tr(R.string.ui_with_hd_off_prefers_640_360), style = MaterialTheme.typography.bodySmall)
                 }
-                Toggle(tr(R.string.ui_monitor_in_background), o.background, "background") { o = o.copy(background = it) }
-                Text(tr(R.string.ui_monitoring_continues_in_settings_and_on), style = MaterialTheme.typography.bodySmall)
             }
             if (page == 1 && o.fishing) Section(tr(R.string.ui_float_tracking)) {
                 Text(tr(R.string.ui_mount_your_phone_and_tap_the_alt))
@@ -149,6 +195,8 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                     Text(tr(R.string.ui_this_scene_uses_a_dedicated_model))
                     Toggle(tr(R.string.ui_power_saving), o.eco, "eco") { o = o.copy(eco = it) }
                 }
+            }
+            if (all && page == 1 && !o.fishing) Section(tr(R.string.pref_tuning), advanced = true) {
                 EnginePicker(o) { o = it }
                 HorizontalDivider()
                 Text(tr(R.string.ui_confidence, o.threshold))
@@ -158,7 +206,7 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
             if (page == 4) Section(tr(R.string.ui_manage_models)) {
                 Text(tr(R.string.ui_current, o.sceneTitle))
                 Text(tr(R.string.ui_select_one_onnx_file_to_read))
-                Text(tr(R.string.ui_float32_nchw_raw_yolo_up_to), style = MaterialTheme.typography.bodySmall)
+                if (all) Text(tr(R.string.ui_float32_nchw_raw_yolo_up_to), style = MaterialTheme.typography.bodySmall)
                 val ready = !s.loading && o == s.options
                 if (!ready && !s.loading) Text(tr(R.string.ui_save_or_undo_changes_before_importing))
                 Button({ picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().tag("import"), enabled = ready) {
@@ -177,8 +225,9 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                         }
                     }
                 }
-                HorizontalDivider()
-                Text(tr(R.string.ui_export_and_convert))
+            }
+            if (all && page == 4) Section(tr(R.string.ui_export_and_convert), advanced = true) {
+                val ready = !s.loading && o == s.options
                 TextButton({ export.launch(o.file) }, Modifier.tag("export"), enabled = ready) { Text(tr(R.string.ui_export_current_model)) }
                 if (o.file.endsWith(".onnx", true)) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,7 +241,21 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                     Toggle(tr(R.string.ui_enable_alerts), o.armed, "armed") { o = o.copy(armed = it) }
                 else Text(tr(R.string.ui_save_to_load_the_new_model))
                 if (o.armed) {
-                    if (!o.fishing) {
+                    if (!all && (o.remote || o.sms)) {
+                        TextButton({ page = 2; switchMode(true) }, Modifier.tag("external_summary")) {
+                            Text(tr(R.string.pref_channels, listOfNotNull("SMS".takeIf { o.sms },
+                                "Feishu".takeIf { o.remote }).joinToString(" + ")))
+                        }
+                    }
+                    Toggle(tr(R.string.ui_vibrate), o.vibrate, "vibrate") { o = o.copy(vibrate = it) }
+                    Toggle(tr(R.string.ui_heads_up_notifications), o.popup, "popup") { o = o.copy(popup = it) }
+                    if (!all && !o.fishing) TextButton({ switchMode(true) }, Modifier.tag("edit_target")) {
+                        Text(tr(R.string.home_target, o.reportName))
+                    }
+                }
+            }
+            if (all && page == 2 && o.armed && !o.fishing) {
+                Section(tr(R.string.home_classes), advanced = true) {
                         val labels = if (o.file in presets && s.options.file !in presets) {
                             remember { context.resources.openRawResource(R.raw.classes).bufferedReader().use { it.readLines().filter(String::isNotBlank) } }
                         } else s.labels
@@ -222,16 +285,19 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                             }
                         }
                         Text(tr(R.string.ui_used_in_banners_feishu_sms_and), style = MaterialTheme.typography.bodySmall)
-                        Toggle(tr(R.string.ui_show_only_targets_in_the_zone), o.focus, "focus") { o = o.copy(focus = it) }
-                        Text(tr(R.string.ui_center_zone_of_width_and_height, o.zone))
-                        Slider(o.zone.toFloat(), { o = o.copy(zone = it.toInt()) }, Modifier.tag("zone"), valueRange = 30f..100f, steps = 6)
-                        Text(tr(R.string.ui_at_least_at_once_consecutive_frames, o.minimum, o.confirm))
-                        Slider(o.minimum.toFloat(), { o = o.copy(minimum = it.toInt()) }, Modifier.tag("minimum"), valueRange = 1f..10f, steps = 8)
-                        Slider(o.confirm.toFloat(), { o = o.copy(confirm = it.toInt()) }, Modifier.tag("confirm_frames"), valueRange = 1f..10f, steps = 8)
-                        TextButton({ o = o.copy(zone = 100, minimum = 1, confirm = 3, focus = false) }, Modifier.tag("reset_rules")) { Text(tr(R.string.ui_reset_to_full_frame_one_target)) }
-                    }
-                    Toggle(tr(R.string.ui_vibrate), o.vibrate, "vibrate") { o = o.copy(vibrate = it) }
-                    Toggle(tr(R.string.ui_heads_up_notifications), o.popup, "popup") { o = o.copy(popup = it) }
+                }
+            }
+            if (all && page == 2 && o.armed) {
+                if (!o.fishing) Section(tr(R.string.pref_rules), advanced = true) {
+                    Toggle(tr(R.string.ui_show_only_targets_in_the_zone), o.focus, "focus") { o = o.copy(focus = it) }
+                    Text(tr(R.string.ui_center_zone_of_width_and_height, o.zone))
+                    Slider(o.zone.toFloat(), { o = o.copy(zone = it.toInt()) }, Modifier.tag("zone"), valueRange = 30f..100f, steps = 6)
+                    Text(tr(R.string.ui_at_least_at_once_consecutive_frames, o.minimum, o.confirm))
+                    Slider(o.minimum.toFloat(), { o = o.copy(minimum = it.toInt()) }, Modifier.tag("minimum"), valueRange = 1f..10f, steps = 8)
+                    Slider(o.confirm.toFloat(), { o = o.copy(confirm = it.toInt()) }, Modifier.tag("confirm_frames"), valueRange = 1f..10f, steps = 8)
+                    TextButton({ o = o.copy(zone = 100, minimum = 1, confirm = 3, focus = false) }, Modifier.tag("reset_rules")) { Text(tr(R.string.ui_reset_to_full_frame_one_target)) }
+                }
+                Section(tr(R.string.pref_delivery), advanced = true) {
                     if (o.popup) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton({
@@ -260,7 +326,20 @@ internal fun Settings(vm: DetectorViewModel, details: () -> Unit, back: () -> Un
                     Slider(o.cooldown.toFloat(), { o = o.copy(cooldown = it.toInt()) }, Modifier.tag("cooldown"), valueRange = 5f..120f, steps = 22)
                 }
             }
+            if (all && page == 0) Section(tr(R.string.home_controls), advanced = true) {
+                Text(tr(R.string.home_hint), style = MaterialTheme.typography.bodySmall)
+                HomeButton.entries.forEach { button ->
+                    Toggle(tr(button.label), o.shows(button), "home_${button.name}") {
+                        o = o.show(button, it)
+                    }
+                }
+                TextButton({ o = o.copy(hiddenButtons = emptySet()) }, Modifier.tag("home_reset")) {
+                    Text(tr(R.string.home_reset))
+                }
+            }
+            if (page == 0) LanguageMenu()
             Spacer(Modifier.height(4.dp))
+        }
         }
         }
         val problem = o.problem(smsReady)

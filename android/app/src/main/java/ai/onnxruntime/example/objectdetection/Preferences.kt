@@ -16,6 +16,13 @@ internal class Preferences(private val app: Application) {
             !prefs.getBoolean("fishing", false) && backend == "CPU"
         val names = runCatching { JSONObject(prefs.getString("alertNames", "{}") ?: "{}") }.getOrNull()
         return Options(
+        hiddenButtons = prefs.getStringSet("hiddenButtons", emptySet()).orEmpty().toSet(),
+        gate = prefs.getBoolean("gate", false),
+        gateFps = prefs.getInt("gateFps", 2).coerceIn(1, 2),
+        changePercent = prefs.getInt("changePercent", 20).coerceIn(1, 100),
+        frontMask = prefs.getLong("frontMask", 0L).takeUnless { it == -1L } ?: 0L,
+        rearMask = prefs.getLong("rearMask", 0L).takeUnless { it == -1L } ?: 0L,
+        sleep = prefs.getBoolean("sleep", false),
         ecoRate = prefs.getInt("ecoRate", 10),
         scene = prefs.getString("scene", null).orEmpty(),
         alertNames = names?.keys()?.asSequence()?.associateWith { names.optString(it) }.orEmpty(),
@@ -47,6 +54,9 @@ internal class Preferences(private val app: Application) {
     }
     fun save(o: Options) {
         prefs.edit().putInt("ecoRate", o.ecoRate).putBoolean("ui17", true).putString("scene", o.scene)
+            .putStringSet("hiddenButtons", o.hiddenButtons)
+            .putBoolean("gate", o.gate).putInt("gateFps", o.gateFps).putInt("changePercent", o.changePercent)
+            .putLong("frontMask", o.frontMask).putLong("rearMask", o.rearMask).putBoolean("sleep", o.sleep)
             .putString("alertNames", JSONObject(o.alertNames).toString()).putBoolean("sms", o.sms).putInt("simId", o.simId)
             .putString("recipient", o.recipient).putBoolean("eco", o.eco).putBoolean("background", o.background).putString("file", o.file).putInt("threshold", o.threshold)
             .putBoolean("front", o.front).putBoolean("fishing", o.fishing)
